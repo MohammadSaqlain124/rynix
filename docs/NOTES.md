@@ -989,3 +989,84 @@ at ONE definition site = that file wasn't updated. Read errors literally.
 Mutability complete: let declares, = reassigns (errors if undefined),
 assignment uses current values. `let x = 5; x = x + 10; x * 2` -> 30.
 52 passing tests.
+---
+
+## 17. Booleans and the value type (B1)
+
+Until now, every value in Rynix was an integer. The evaluator returned
+`i64` — a number was the ONLY kind of thing a program could produce. B1
+gives the language a SECOND kind of value: booleans (`true` / `false`).
+
+### Why this changes the evaluator's return type
+
+If a value can be an integer OR a boolean, the evaluator can no longer
+return a bare `i64`. It has to return something that is "either an int or
+a bool". That is a new enum:
+
+    pub enum Value {
+        Int(i64),
+        Bool(bool),
+    }
+
+So `eval` now returns `Result<Value, String>` instead of
+`Result<i64, String>`, and the environment is now
+`HashMap<String, Value>` (variables can hold booleans too: `let b = true`).
+
+Analogy: before, the evaluator handed back a number card every time. Now
+it hands back a sealed box containing EITHER a number card OR a
+true/false card. Whoever receives it must check which kind is inside
+before using it.
+
+### A new category of error: type mismatch
+
+Once a value can be two things, you can write `1 + true` — add an integer
+and a boolean. The parser accepts it (it is structurally fine), but it is
+nonsense to run. This is a NEW kind of error:
+
+- syntax error  = malformed code (caught by the parser)    e.g. `(1 + 2`
+- runtime error = well-formed but impossible               e.g. `10 / 0`
+- TYPE error    = well-formed but the wrong kind of value  e.g. `1 + true`
+
+### Strict, not Python-style (a design decision)
+
+We chose that booleans NEVER act as numbers. `1 + true` is an error, not
+`2`. This is unlike:
+- C-style, where `true`/`false` are literally `1`/`0`.
+- Python-style, where `bool` secretly behaves as an int (`True + 1 == 2`).
+
+Strict fits Rynix's "safety-flavoured" philosophy: it catches mistakes
+instead of silently computing something surprising. It also sets up
+cleaner `if`/`while` later (a condition must be an actual boolean).
+
+### How strictness is enforced: the `as_int` helper
+
+    fn as_int(value: Value) -> Result<i64, String> {
+        match value {
+            Value::Int(n) => Ok(n),
+            Value::Bool(_) => Err("expected a number, found a boolean".to_string()),
+        }
+    }
+
+Arithmetic (and unary minus) run each operand through `as_int`. If it is
+an integer, we get the number; if it is a boolean, we get a type error.
+So all the "booleans can't do arithmetic" rules live in ONE small place.
+
+### Printing values: Display
+
+A small `impl fmt::Display for Value` lets a value print as `15` or
+`true` (instead of `Int(15)` / `Bool(true)`) when a program prints its
+result.
+
+### Files
+- src/parser/ast.rs       — added Expr::Bool(bool).
+- src/parser/parser.rs    — parse_factor turns the `true`/`false` tokens
+                            (already produced by the lexer) into Expr::Bool.
+- src/interpreter/eval.rs — the Value enum, Display, as_int, and the
+                            refactor so eval/run/env all use Value.
+- src/main.rs             — prints a Value (which can now be a boolean).
+
+### Status
+Rynix has two value types (int, bool) with strict type checking.
+`let ready = true` works; `1 + true` is a clean type error. 63 passing
+tests. Next: comparison operators (`<`, `==`, ...) that TAKE integers and
+PRODUCE booleans — the groundwork for `if`/`while`.
