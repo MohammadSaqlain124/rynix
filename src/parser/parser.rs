@@ -12,7 +12,7 @@ use crate::lexer::token::{Token, TokenKind};
 //   expression -> term (("+" | "-") term)*
 //   term       -> unary (("*" | "/") unary)*
 //   unary      -> "-" unary | factor
-//   factor     -> NUMBER | IDENTIFIER | "(" expression ")"
+//   factor     -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
 //
 // `assignment` and `expression_statement` both start with an identifier,
 // so we use one-token lookahead: identifier-followed-by-"=" is assignment.
@@ -174,7 +174,7 @@ impl Parser {
         }
     }
 
-    // factor -> NUMBER | IDENTIFIER | "(" expression ")"
+    // factor -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
     fn parse_factor(&mut self) -> Result<Expr, String> {
         let token = self.peek().clone();
 
@@ -182,6 +182,14 @@ impl Parser {
             TokenKind::Integer(text) => {
                 self.advance();
                 Ok(Expr::Number(text))
+            }
+            TokenKind::True => {
+                self.advance();
+                Ok(Expr::Bool(true))
+            }
+            TokenKind::False => {
+                self.advance();
+                Ok(Expr::Bool(false))
             }
             TokenKind::Identifier(name) => {
                 self.advance();
@@ -194,7 +202,7 @@ impl Parser {
                 Ok(expr)
             }
             _ => Err(format!(
-                "expected a number, name, or '(', found {:?} at line {}, column {}",
+                "expected a number, name, boolean, or '(', found {:?} at line {}, column {}",
                 token.kind, token.line, token.column
             )),
         }
@@ -238,6 +246,18 @@ mod tests {
     fn single_number_is_expression_statement() {
         let stmt = parse_one("42");
         assert_eq!(stmt, Stmt::Expression(Expr::Number("42".to_string())));
+    }
+
+    #[test]
+    fn true_literal() {
+        let stmt = parse_one("true");
+        assert_eq!(stmt, Stmt::Expression(Expr::Bool(true)));
+    }
+
+    #[test]
+    fn false_literal() {
+        let stmt = parse_one("false");
+        assert_eq!(stmt, Stmt::Expression(Expr::Bool(false)));
     }
 
     #[test]
@@ -312,6 +332,18 @@ mod tests {
             Stmt::Let {
                 name: "x".to_string(),
                 value: Expr::Number("5".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn let_with_boolean_value() {
+        let stmt = parse_one("let b = true");
+        assert_eq!(
+            stmt,
+            Stmt::Let {
+                name: "b".to_string(),
+                value: Expr::Bool(true),
             }
         );
     }

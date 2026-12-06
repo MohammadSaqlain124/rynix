@@ -9,6 +9,9 @@ pub enum Expr {
     // independent of how integers are represented (i64 vs bignum).
     Number(String),
 
+    // A boolean literal: true or false.
+    Bool(bool),
+
     // Using a variable's value, e.g. the `x` in `x + 2`.
     Identifier(String),
 
@@ -69,6 +72,12 @@ mod tests {
     fn number_expression() {
         let expr = Expr::Number("42".to_string());
         assert_eq!(expr, Expr::Number("42".to_string()));
+    }
+
+    #[test]
+    fn bool_expression() {
+        let expr = Expr::Bool(true);
+        assert_eq!(expr, Expr::Bool(true));
     }
 
     #[test]

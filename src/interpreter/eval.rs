@@ -1,12 +1,42 @@
 use crate::parser::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
+use std::fmt;
 
-// The environment: remembers variable values by name.
-pub type Env = HashMap<String, i64>;
+// A Rynix value. Until now every value was an integer; now a value is
+// EITHER an integer or a boolean. This is the type `eval` produces.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Int(i64),
+    Bool(bool),
+}
+
+// How a value prints to the user (e.g. the program's final result).
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Int(n) => write!(f, "{}", n),
+            Value::Bool(b) => write!(f, "{}", b),
+        }
+    }
+}
+
+// Pull an integer out of a value, or report a type error. Arithmetic
+// needs integers; a boolean here is a mistake — we are strict, so booleans
+// never act as numbers.
+fn as_int(value: Value) -> Result<i64, String> {
+    match value {
+        Value::Int(n) => Ok(n),
+        Value::Bool(_) => Err("expected a number, found a boolean".to_string()),
+    }
+}
+
+// The environment: remembers variable values by name. Values can now be
+// integers or booleans, so this maps names to `Value`.
+pub type Env = HashMap<String, Value>;
 
 // Run a whole program, threading one environment through all statements.
 // Returns the value of the last statement if it was an expression.
-pub fn run(program: &Program) -> Result<Option<i64>, String> {
+pub fn run(program: &Program) -> Result<Option<Value>, String> {
     let mut env = Env::new();
     let mut last_value = None;
 
@@ -18,7 +48,7 @@ pub fn run(program: &Program) -> Result<Option<i64>, String> {
 }
 
 // Execute one statement.
-fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<i64>, String> {
+fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
     match stmt {
         // `let` DECLARES: always insert (create or overwrite).
         Stmt::Let { name, value } => {
@@ -44,37 +74,42 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<i64>, String> {
     }
 }
 
-// Evaluate an expression to an integer, using the environment for lookups.
-pub fn eval(expr: &Expr, env: &Env) -> Result<i64, String> {
+// Evaluate an expression to a value, using the environment for lookups.
+pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
     match expr {
         Expr::Number(text) => text
             .parse::<i64>()
+            .map(Value::Int)
             .map_err(|_| format!("invalid integer literal: {}", text)),
+
+        Expr::Bool(b) => Ok(Value::Bool(*b)),
 
         Expr::Identifier(name) => env
             .get(name)
-            .copied()
+            .cloned()
             .ok_or_else(|| format!("undefined variable: {}", name)),
 
         Expr::Unary { op, operand } => {
             let value = eval(operand, env)?;
             match op {
-                UnaryOp::Negate => Ok(-value),
+                // Negation needs a number; -true is a type error.
+                UnaryOp::Negate => Ok(Value::Int(-as_int(value)?)),
             }
         }
 
         Expr::Binary { left, op, right } => {
-            let l = eval(left, env)?;
-            let r = eval(right, env)?;
+            // Both sides must be numbers (strict: no boolean arithmetic).
+            let l = as_int(eval(left, env)?)?;
+            let r = as_int(eval(right, env)?)?;
             match op {
-                BinaryOp::Add => Ok(l + r),
-                BinaryOp::Subtract => Ok(l - r),
-                BinaryOp::Multiply => Ok(l * r),
+                BinaryOp::Add => Ok(Value::Int(l + r)),
+                BinaryOp::Subtract => Ok(Value::Int(l - r)),
+                BinaryOp::Multiply => Ok(Value::Int(l * r)),
                 BinaryOp::Divide => {
                     if r == 0 {
                         Err("division by zero".to_string())
                     } else {
-                        Ok(l / r)
+                        Ok(Value::Int(l / r))
                     }
                 }
             }
@@ -88,7 +123,7 @@ mod tests {
     use crate::lexer::lexer::Lexer;
     use crate::parser::parser::Parser;
 
-    fn run_str(source: &str) -> Result<Option<i64>, String> {
+    fn run_str(source: &str) -> Result<Option<Value>, String> {
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize()?;
         let mut parser = Parser::new(tokens);
@@ -96,81 +131,126 @@ mod tests {
         run(&program)
     }
 
-    fn eval_str(source: &str) -> Result<i64, String> {
-        Ok(run_str(source)?.expect("expected a value"))
+    // Run a program expected to yield an integer value.
+    fn eval_int(source: &str) -> Result<i64, String> {
+        match run_str(source)?.expect("expected a value") {
+            Value::Int(n) => Ok(n),
+            Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
+        }
+    }
+
+    // Run a program expected to yield a boolean value.
+    fn eval_bool(source: &str) -> bool {
+        match run_str(source).unwrap().expect("expected a value") {
+            Value::Bool(b) => b,
+            Value::Int(n) => panic!("expected a boolean, got integer {}", n),
+        }
     }
 
     #[test]
     fn single_number() {
-        assert_eq!(eval_str("42").unwrap(), 42);
+        assert_eq!(eval_int("42").unwrap(), 42);
     }
 
     #[test]
     fn precedence_is_obeyed() {
-        assert_eq!(eval_str("1 + 2 * 3").unwrap(), 7);
+        assert_eq!(eval_int("1 + 2 * 3").unwrap(), 7);
     }
 
     #[test]
     fn division_by_zero_errors() {
-        assert!(eval_str("10 / 0").is_err());
+        assert!(eval_int("10 / 0").is_err());
     }
 
     #[test]
     fn simple_negation() {
-        assert_eq!(eval_str("-5").unwrap(), -5);
+        assert_eq!(eval_int("-5").unwrap(), -5);
     }
 
     #[test]
     fn double_negation_cancels() {
-        assert_eq!(eval_str("--5").unwrap(), 5);
+        assert_eq!(eval_int("--5").unwrap(), 5);
     }
 
     #[test]
     fn negation_precedence() {
-        assert_eq!(eval_str("-2 + 3").unwrap(), 1);
+        assert_eq!(eval_int("-2 + 3").unwrap(), 1);
     }
 
     #[test]
     fn variable_depends_on_earlier_variable() {
-        assert_eq!(eval_str("let x = 5\nlet y = x + 2\ny * 10").unwrap(), 70);
+        assert_eq!(eval_int("let x = 5\nlet y = x + 2\ny * 10").unwrap(), 70);
     }
 
     #[test]
     fn redefining_with_let_overwrites() {
-        assert_eq!(eval_str("let x = 5\nlet x = 10\nx").unwrap(), 10);
+        assert_eq!(eval_int("let x = 5\nlet x = 10\nx").unwrap(), 10);
     }
 
     #[test]
     fn undefined_variable_errors() {
-        assert!(eval_str("x + 1").is_err());
+        assert!(eval_int("x + 1").is_err());
     }
-
-    // --- New: assignment ---
 
     #[test]
     fn assignment_changes_value() {
-        assert_eq!(eval_str("let x = 5\nx = 10\nx").unwrap(), 10);
+        assert_eq!(eval_int("let x = 5\nx = 10\nx").unwrap(), 10);
     }
 
     #[test]
     fn assignment_uses_current_values() {
-        // x becomes x + 1 using x's current value.
-        assert_eq!(eval_str("let x = 5\nx = x + 1\nx").unwrap(), 6);
+        assert_eq!(eval_int("let x = 5\nx = x + 1\nx").unwrap(), 6);
     }
 
     #[test]
     fn assignment_affects_later_expression() {
-        assert_eq!(eval_str("let x = 5\nx = 20\nx * 2").unwrap(), 40);
+        assert_eq!(eval_int("let x = 5\nx = 20\nx * 2").unwrap(), 40);
     }
 
     #[test]
     fn assign_to_undefined_variable_errors() {
-        // No `let x` first, so `x = 10` must fail.
-        assert!(eval_str("x = 10").is_err());
+        assert!(eval_int("x = 10").is_err());
     }
 
     #[test]
     fn assign_uses_another_variable() {
-        assert_eq!(eval_str("let x = 5\nlet y = 3\nx = y + 1\nx").unwrap(), 4);
+        assert_eq!(eval_int("let x = 5\nlet y = 3\nx = y + 1\nx").unwrap(), 4);
+    }
+
+    // --- New: booleans and strict type checking ---
+
+    #[test]
+    fn true_evaluates_to_bool() {
+        assert_eq!(eval_bool("true"), true);
+    }
+
+    #[test]
+    fn false_evaluates_to_bool() {
+        assert_eq!(eval_bool("false"), false);
+    }
+
+    #[test]
+    fn boolean_can_be_stored_in_a_variable() {
+        assert_eq!(eval_bool("let b = true\nb"), true);
+    }
+
+    #[test]
+    fn boolean_can_be_reassigned() {
+        assert_eq!(eval_bool("let b = true\nb = false\nb"), false);
+    }
+
+    #[test]
+    fn adding_a_boolean_is_a_type_error() {
+        assert!(run_str("1 + true").is_err());
+    }
+
+    #[test]
+    fn negating_a_boolean_is_a_type_error() {
+        assert!(run_str("-true").is_err());
+    }
+
+    #[test]
+    fn boolean_times_number_is_a_type_error() {
+        assert!(run_str("true * 3").is_err());
     }
 }
