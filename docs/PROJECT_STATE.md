@@ -26,7 +26,7 @@
 - Notes: NOTES.md sections 11 (AST), 12 (parser), 13 (interpreter).
 - Commits: b1c7cc9 (AST), ab5d6d5 (parser), b7d7f57 (interpreter).
 
-### 2026-09-01 (add sign-off time)
+### 2026-09-01
 - Added UNARY MINUS: new `unary` grammar level below `term`, so negation
   binds tighter than * and /; recursion handles --5. UnaryOp::Negate.
 - Added VARIABLES: Stmt type (Let, Expression) + Program; Expr::Identifier;
@@ -36,35 +36,56 @@
   `x = 10` (assignment) from `x + 2` (expression); existence check so `=`
   only reassigns an existing variable (else error). `let` declares,
   `=` reassigns.
-- Debugging: hit "Assign not found" errors from forgetting to save ast.rs;
-  fixed by reading errors literally (all pointed at one definition site).
 - Notes: NOTES.md sections 14 (unary minus), 15 (variables), 16 (assignment).
 - Commits: fb8dfc2 (unary minus), 7f291da (variables), 2dcbca1 (assignment).
 
+### 2026-12-06, ~23:30 IST
+- Resumed after a ~3-month gap (final-year project, exams, back recovery).
+- Confirmed the build was still green (52 tests) before changing anything.
+- Decided sequencing: B (booleans/comparisons) BEFORE A (print), because
+  `print` is then built once against the final value model.
+- B1 DONE — booleans and a real value type:
+  - New `Value` enum (Int | Bool); `eval` now returns `Value`, not i64.
+  - Environment is now HashMap<String, Value>.
+  - `true` / `false` literals (Expr::Bool); the lexer already had the
+    keywords from session two.
+  - STRICT typing via an `as_int` helper: booleans never act as numbers.
+    `1 + true`, `-true`, `true * 3` are runtime TYPE ERRORS. Chosen over
+    C-style (bool=int) and Python-style (bool coerces to int) to match
+    the safety-flavoured philosophy.
+  - Display impl so values print as `15` / `true`.
+- 63 passing tests (up from 52), no warnings.
+- Notes: NOTES.md section 17 (booleans + value type).
+- Commits: 7a5f7f5 (feat: booleans), plus a docs commit for this update.
+
 ## Snapshot
-- Current version: v0.4.1 — Rynix runs multi-statement programs with
-  variables and mutation.
-- Current milestone: Option B essentially complete. Next horizon:
-  output (print) and/or control-flow groundwork (booleans + comparisons).
+- Current version: v0.5.0 — Rynix has two value types (int, bool) with
+  strict type checking.
+- Current milestone: B1 (booleans) complete. Next: B2 (comparison
+  operators), then A (print statement).
 
 ## What works
 - Full pipeline: source text -> tokens -> AST -> executed program.
 - Arithmetic: + - * /, nested parentheses, correct precedence and
   left-associativity, unary minus (-5, --5, -(3+2)), integer (i64)
   semantics.
+- Values: integers AND booleans (`true` / `false`). A `Value` enum
+  (Int | Bool) is what evaluation produces.
+- Strict typing: booleans never participate in arithmetic; `1 + true`,
+  `-true`, `true * 3` are clean runtime type errors.
 - Variables: `let` declares (create/overwrite); `x = value` reassigns an
-  existing variable (errors if undefined); assignment uses current values
-  (x = x + 1). Variables shared across statements via one environment.
+  existing variable (errors if undefined); variables may hold booleans.
 - Errors at every phase: illegal char / unterminated comment (lexer);
   malformed statement / missing paren / let-without-name (parser);
-  division by zero / undefined variable / assign-to-undefined (runtime).
-- 52 passing tests, no warnings.
+  division by zero / undefined variable / assign-to-undefined / type
+  mismatch (runtime).
+- 63 passing tests, no warnings.
 - Repo: MohammadSaqlain124/rynix, branch main, all pushed.
 
 ## Architecture (current)
 - src/lexer/       — token.rs, lexer.rs, mod.rs
-- src/parser/      — ast.rs, parser.rs, mod.rs
-- src/interpreter/ — eval.rs (Env, run/exec/eval), mod.rs
+- src/parser/      — ast.rs (Expr incl. Bool; Stmt), parser.rs, mod.rs
+- src/interpreter/ — eval.rs (Value enum, Env, as_int, run/exec/eval), mod.rs
 - src/main.rs      — wires the pipeline; runs a program; prints the result
 - docs/            — DESIGN.md, NOTES.md, PROJECT_STATE.md, README.md
 
@@ -77,7 +98,7 @@
     expression -> term (("+" | "-") term)*
     term       -> unary (("*" | "/") unary)*
     unary      -> "-" unary | factor
-    factor     -> NUMBER | IDENTIFIER | "(" expression ")"
+    factor     -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
 
 ## Decisions locked
 - Name: Rynix. Extension: .ryx. Implementation: Rust.
@@ -89,21 +110,26 @@
 - Comments: ~ ... ~ (multi-line; unterminated is an error).
 - Grammar layering encodes precedence; the evaluator is precedence-agnostic.
 - Mutability: `let` declares-or-overwrites; `=` reassigns an existing
-  variable only (assign-to-undefined is an error). Chosen deliberately,
-  sequenced: simple overwrite first, then explicit assignment.
+  variable only (assign-to-undefined is an error).
+- Booleans: a DISTINCT value type (not C-style int-as-bool, not
+  Python-style coercion). Strict — booleans never do arithmetic;
+  `1 + true` is a type error.
 
 ## Known limitations
-- Integers only (no floats, strings, or booleans as values yet).
-- No output from within the language (no print) — only the final value
-  is shown.
-- No control flow (no if / while) and no comparisons yet.
+- No comparison operators yet (`<`, `>`, `==`, `!=`, `<=`, `>=`) — that is
+  B2, the next step.
+- No output from within the language (no `print`) — only the final value
+  is shown. That is A, after B2.
+- No control flow (no if / while).
+- Integers and booleans only (no floats, strings).
 - No functions (fn/return reserved but unused).
 
 ## Next milestone
-- Choose next session between:
-  A) a `print` statement (output mid-run) — small, satisfying.
-  B) booleans + comparisons (true/false, <, ==) — groundwork for if/while
-     (control flow), the next big leap toward a Turing-complete language.
+- B2 — comparison operators (`<`, `>`, `==`, `!=`, `<=`, `>=`): take
+  integers, produce booleans. New lexer tokens (two-char ones need
+  lookahead), a new precedence level (comparisons bind looser than +/-),
+  and eval rules returning Value::Bool. Groundwork for if/while.
+- Then A — a `print` statement for output mid-run.
 
 ## Next task
-- Decide A vs B (Claude will lay out the trade-off), then implement.
+- Build B2 (comparisons). After B2: full recap + refreshed NOTES PDF.
