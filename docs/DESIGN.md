@@ -1,7 +1,7 @@
 # Rynix — Language Design Document
 
 **Status:** Draft (living document)
-**Version:** 0.1.0
+**Version:** 0.5.0
 **Author:** Mohd Saqlain Hussain (Sam)
 
 ---
@@ -159,7 +159,20 @@ becomes a permanent regression test.
 
 ## 15. Design-decision changelog
 
-- 2026-xx-xx — Language named Rynix; extension `.ryx`. Implementation
+- 2026-08-29 — Language named Rynix; extension `.ryx`. Implementation
   language: Rust. Philosophy: diagnostics-first, DSA-capable,
   safety-flavoured, GC-backed. Strategy: interpreter -> bytecode VM ->
   deferred native back-end.
+
+- 2026-08-30 — Comments are delimited with `~ ... ~` (multi-line; an
+  unterminated comment is an error), chosen over `//` to look distinct.
+- 2026-08-31 — Integer literals are kept as text (`String`) through the
+  lexer and parser, and converted to `i64` only in the evaluator, so the
+  numeric representation can change (e.g. to bignum) in one place.
+- 2026-09-01 — Mutability model: `let` declares (and overwrites); a bare
+  `name = value` reassigns an existing variable only (assigning to an
+  undefined variable is an error).
+- 2026-12-06 — Booleans are a distinct value type, not integers, and are
+  strict: a boolean never acts as a number (`1 + true` is a type error),
+  rather than C-style (bool = int) or Python-style (bool coerces to int).
+  The evaluator now produces a `Value` (Int | Bool).
