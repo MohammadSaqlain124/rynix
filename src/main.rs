@@ -7,7 +7,7 @@ use lexer::lexer::Lexer;
 use parser::parser::Parser;
 
 fn main() {
-    let source = "let x = 5 + 10\nlet ready = true\nready";
+    let source = "let x = 10\nlet y = 3\nx > y + 5";
     println!("Rynix v0.1.0 — running program:\n{}\n", source);
 
     let mut lex = Lexer::new(source);
