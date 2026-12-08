@@ -9,13 +9,15 @@ use crate::lexer::token::{Token, TokenKind};
 //   assignment           -> IDENTIFIER "=" expression
 //   expression_statement -> expression
 //
-//   expression -> term (("+" | "-") term)*
+//   expression -> comparison
+//   comparison -> additive (("<" | "<=" | ">" | ">=" | "==" | "!=") additive)*
+//   additive   -> term (("+" | "-") term)*
 //   term       -> unary (("*" | "/") unary)*
 //   unary      -> "-" unary | factor
 //   factor     -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
 //
-// `assignment` and `expression_statement` both start with an identifier,
-// so we use one-token lookahead: identifier-followed-by-"=" is assignment.
+// Each rule is one function. A looser-binding operator lives in a HIGHER
+// rule and is built LAST, so comparison (loosest) sits above additive.
 
 pub struct Parser {
     tokens: Vec<Token>,
@@ -116,8 +118,41 @@ impl Parser {
         Ok(Stmt::Assign { name, value })
     }
 
-    // expression -> term (("+" | "-") term)*
+    // expression -> comparison  (the entry point is the loosest level)
     fn parse_expression(&mut self) -> Result<Expr, String> {
+        self.parse_comparison()
+    }
+
+    // comparison -> additive (COMPARE_OP additive)*
+    // Comparisons bind looser than + and -, so they sit above `additive`:
+    // the arithmetic on each side is built first, then compared.
+    fn parse_comparison(&mut self) -> Result<Expr, String> {
+        let mut left = self.parse_additive()?;
+
+        loop {
+            let op = match self.peek().kind {
+                TokenKind::Less => BinaryOp::Less,
+                TokenKind::LessEqual => BinaryOp::LessEqual,
+                TokenKind::Greater => BinaryOp::Greater,
+                TokenKind::GreaterEqual => BinaryOp::GreaterEqual,
+                TokenKind::EqualEqual => BinaryOp::Equal,
+                TokenKind::BangEqual => BinaryOp::NotEqual,
+                _ => break,
+            };
+            self.advance();
+            let right = self.parse_additive()?;
+            left = Expr::Binary {
+                left: Box::new(left),
+                op,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(left)
+    }
+
+    // additive -> term (("+" | "-") term)*
+    fn parse_additive(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_term()?;
 
         loop {
@@ -325,6 +360,49 @@ mod tests {
     }
 
     #[test]
+    fn comparison_parses() {
+        let stmt = parse_one("1 < 2");
+        assert_eq!(
+            stmt,
+            Stmt::Expression(Expr::Binary {
+                left: Box::new(Expr::Number("1".to_string())),
+                op: BinaryOp::Less,
+                right: Box::new(Expr::Number("2".to_string())),
+            })
+        );
+    }
+
+    #[test]
+    fn comparison_binds_looser_than_arithmetic() {
+        // 1 + 2 < 3  must parse as  (1 + 2) < 3
+        let stmt = parse_one("1 + 2 < 3");
+        match stmt {
+            Stmt::Expression(Expr::Binary { op: BinaryOp::Less, left, .. }) => {
+                assert!(matches!(*left, Expr::Binary { op: BinaryOp::Add, .. }));
+            }
+            _ => panic!("expected < at the top with a + on the left"),
+        }
+    }
+
+    #[test]
+    fn equality_operator_parses() {
+        let stmt = parse_one("x == 5");
+        assert!(matches!(
+            stmt,
+            Stmt::Expression(Expr::Binary { op: BinaryOp::Equal, .. })
+        ));
+    }
+
+    #[test]
+    fn not_equal_operator_parses() {
+        let stmt = parse_one("3 != 4");
+        assert!(matches!(
+            stmt,
+            Stmt::Expression(Expr::Binary { op: BinaryOp::NotEqual, .. })
+        ));
+    }
+
+    #[test]
     fn let_statement() {
         let stmt = parse_one("let x = 5");
         assert_eq!(
@@ -346,6 +424,18 @@ mod tests {
                 value: Expr::Bool(true),
             }
         );
+    }
+
+    #[test]
+    fn let_with_comparison_value() {
+        let stmt = parse_one("let big = 10 > 3");
+        match stmt {
+            Stmt::Let { name, value } => {
+                assert_eq!(name, "big");
+                assert!(matches!(value, Expr::Binary { op: BinaryOp::Greater, .. }));
+            }
+            _ => panic!("expected a let statement"),
+        }
     }
 
     #[test]
@@ -374,7 +464,6 @@ mod tests {
 
     #[test]
     fn identifier_used_in_expression_is_not_assignment() {
-        // `x + 2` must be an expression statement, NOT an assignment.
         let stmt = parse_one("x + 2");
         assert!(matches!(stmt, Stmt::Expression(Expr::Binary { .. })));
     }
