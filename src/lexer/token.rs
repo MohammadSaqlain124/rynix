@@ -28,11 +28,17 @@ pub enum TokenKind {
     False,
 
     // Operators
-    Plus,     // +
-    Minus,    // -
-    Star,     // *
-    Slash,    // /
-    Equals,   // =
+    Plus,         // +
+    Minus,        // -
+    Star,         // *
+    Slash,        // /
+    Equals,       // =
+    EqualEqual,   // ==
+    BangEqual,    // !=
+    Less,         // <
+    LessEqual,    // <=
+    Greater,      // >
+    GreaterEqual, // >=
 
     // Grouping
     LeftParen,   // (
