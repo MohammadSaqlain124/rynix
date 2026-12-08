@@ -33,6 +33,17 @@ impl Lexer {
         Some(c)
     }
 
+    // If the current character is `expected`, consume it and return true.
+    // This is how we read two-character operators like == and <=.
+    fn match_char(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn tokenize(&mut self) -> Result<Vec<Token>, String> {
         let mut tokens = Vec::new();
 
@@ -45,6 +56,9 @@ impl Lexer {
                 tokens.push(self.read_number());
             } else if is_identifier_start(c) {
                 tokens.push(self.read_identifier_or_keyword());
+            } else if matches!(c, '=' | '!' | '<' | '>') {
+                // Operators that may be one or two characters wide.
+                tokens.push(self.read_operator()?);
             } else if let Some(kind) = single_char_token(c) {
                 let line = self.line;
                 let column = self.column;
@@ -60,6 +74,52 @@ impl Lexer {
 
         tokens.push(Token::new(TokenKind::Eof, self.line, self.column));
         Ok(tokens)
+    }
+
+    // Read an operator that may be one or two characters:
+    //   =  ==   <  <=   >  >=   and  !=
+    // A lone `!` is not a valid token yet, so it is an error.
+    fn read_operator(&mut self) -> Result<Token, String> {
+        let line = self.line;
+        let column = self.column;
+        let c = self.advance().unwrap(); // the first operator char
+
+        let kind = match c {
+            '=' => {
+                if self.match_char('=') {
+                    TokenKind::EqualEqual
+                } else {
+                    TokenKind::Equals
+                }
+            }
+            '<' => {
+                if self.match_char('=') {
+                    TokenKind::LessEqual
+                } else {
+                    TokenKind::Less
+                }
+            }
+            '>' => {
+                if self.match_char('=') {
+                    TokenKind::GreaterEqual
+                } else {
+                    TokenKind::Greater
+                }
+            }
+            '!' => {
+                if self.match_char('=') {
+                    TokenKind::BangEqual
+                } else {
+                    return Err(format!(
+                        "unexpected character '!' at line {}, column {}",
+                        line, column
+                    ));
+                }
+            }
+            _ => unreachable!(),
+        };
+
+        Ok(Token::new(kind, line, column))
     }
 
     // Skip a comment delimited by ~ on both sides, e.g. ~ like this ~.
@@ -127,7 +187,6 @@ fn single_char_token(c: char) -> Option<TokenKind> {
         '-' => Some(TokenKind::Minus),
         '*' => Some(TokenKind::Star),
         '/' => Some(TokenKind::Slash),
-        '=' => Some(TokenKind::Equals),
         '(' => Some(TokenKind::LeftParen),
         ')' => Some(TokenKind::RightParen),
         _ => None,
@@ -314,5 +373,45 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn comparison_operators() {
+        let mut lexer = Lexer::new("< <= > >= == !=");
+        let tokens = lexer.tokenize().unwrap();
+        let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Less,
+                TokenKind::LessEqual,
+                TokenKind::Greater,
+                TokenKind::GreaterEqual,
+                TokenKind::EqualEqual,
+                TokenKind::BangEqual,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn single_equals_is_still_assignment() {
+        let mut lexer = Lexer::new("=");
+        let tokens = lexer.tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Equals);
+    }
+
+    #[test]
+    fn double_equals_is_one_token() {
+        let mut lexer = Lexer::new("==");
+        let tokens = lexer.tokenize().unwrap();
+        assert_eq!(tokens.len(), 2); // EqualEqual + Eof
+        assert_eq!(tokens[0].kind, TokenKind::EqualEqual);
+    }
+
+    #[test]
+    fn bare_bang_is_an_error() {
+        let mut lexer = Lexer::new("!5");
+        assert!(lexer.tokenize().is_err());
     }
 }
