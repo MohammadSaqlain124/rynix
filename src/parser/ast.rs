@@ -54,14 +54,24 @@ pub enum UnaryOp {
     Negate, // -
 }
 
-// The four arithmetic operators. A separate small enum (rather than reusing
-// TokenKind) so an operator is always one of these four valid choices.
+// Binary operators. The arithmetic ones produce a number; the comparison
+// ones produce a boolean. A separate enum (rather than reusing TokenKind)
+// so an operator is always one of these valid choices.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BinaryOp {
+    // Arithmetic -> number
     Add,      // +
     Subtract, // -
     Multiply, // *
     Divide,   // /
+
+    // Comparison -> boolean
+    Less,         // <
+    LessEqual,    // <=
+    Greater,      // >
+    GreaterEqual, // >=
+    Equal,        // ==
+    NotEqual,     // !=
 }
 
 #[cfg(test)]
@@ -130,6 +140,16 @@ mod tests {
         } else {
             panic!("expected a Unary expression");
         }
+    }
+
+    #[test]
+    fn build_comparison_by_hand() {
+        let expr = Expr::Binary {
+            left: Box::new(Expr::Number("3".to_string())),
+            op: BinaryOp::Less,
+            right: Box::new(Expr::Number("5".to_string())),
+        };
+        assert!(matches!(expr, Expr::Binary { op: BinaryOp::Less, .. }));
     }
 
     #[test]
