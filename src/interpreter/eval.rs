@@ -2,8 +2,8 @@ use crate::parser::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
 use std::fmt;
 
-// A Rynix value. Until now every value was an integer; now a value is
-// EITHER an integer or a boolean. This is the type `eval` produces.
+// A Rynix value is EITHER an integer or a boolean. This is the type
+// `eval` produces.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i64),
@@ -20,9 +20,9 @@ impl fmt::Display for Value {
     }
 }
 
-// Pull an integer out of a value, or report a type error. Arithmetic
-// needs integers; a boolean here is a mistake — we are strict, so booleans
-// never act as numbers.
+// Pull an integer out of a value, or report a type error. Arithmetic and
+// comparisons need integers; a boolean here is a mistake — we are strict,
+// so booleans never act as numbers.
 fn as_int(value: Value) -> Result<i64, String> {
     match value {
         Value::Int(n) => Ok(n),
@@ -30,7 +30,7 @@ fn as_int(value: Value) -> Result<i64, String> {
     }
 }
 
-// The environment: remembers variable values by name. Values can now be
+// The environment: remembers variable values by name. Values can be
 // integers or booleans, so this maps names to `Value`.
 pub type Env = HashMap<String, Value>;
 
@@ -98,7 +98,8 @@ pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
         }
 
         Expr::Binary { left, op, right } => {
-            // Both sides must be numbers (strict: no boolean arithmetic).
+            // Both sides must be numbers (strict: no boolean arithmetic or
+            // comparison). Arithmetic produces an Int; comparison a Bool.
             let l = as_int(eval(left, env)?)?;
             let r = as_int(eval(right, env)?)?;
             match op {
@@ -112,6 +113,12 @@ pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
                         Ok(Value::Int(l / r))
                     }
                 }
+                BinaryOp::Less => Ok(Value::Bool(l < r)),
+                BinaryOp::LessEqual => Ok(Value::Bool(l <= r)),
+                BinaryOp::Greater => Ok(Value::Bool(l > r)),
+                BinaryOp::GreaterEqual => Ok(Value::Bool(l >= r)),
+                BinaryOp::Equal => Ok(Value::Bool(l == r)),
+                BinaryOp::NotEqual => Ok(Value::Bool(l != r)),
             }
         }
     }
@@ -217,7 +224,7 @@ mod tests {
         assert_eq!(eval_int("let x = 5\nlet y = 3\nx = y + 1\nx").unwrap(), 4);
     }
 
-    // --- New: booleans and strict type checking ---
+    // --- Booleans and strict type checking (B1) ---
 
     #[test]
     fn true_evaluates_to_bool() {
@@ -252,5 +259,59 @@ mod tests {
     #[test]
     fn boolean_times_number_is_a_type_error() {
         assert!(run_str("true * 3").is_err());
+    }
+
+    // --- Comparisons (B2) ---
+
+    #[test]
+    fn less_than_true() {
+        assert_eq!(eval_bool("3 < 5"), true);
+    }
+
+    #[test]
+    fn less_than_false() {
+        assert_eq!(eval_bool("5 < 3"), false);
+    }
+
+    #[test]
+    fn greater_or_equal() {
+        assert_eq!(eval_bool("5 >= 5"), true);
+        assert_eq!(eval_bool("4 >= 5"), false);
+    }
+
+    #[test]
+    fn equality() {
+        assert_eq!(eval_bool("7 == 7"), true);
+        assert_eq!(eval_bool("7 == 8"), false);
+    }
+
+    #[test]
+    fn inequality() {
+        assert_eq!(eval_bool("3 != 4"), true);
+        assert_eq!(eval_bool("4 != 4"), false);
+    }
+
+    #[test]
+    fn comparison_runs_after_arithmetic() {
+        // (1 + 2) < 3  ->  3 < 3  ->  false
+        assert_eq!(eval_bool("1 + 2 < 3"), false);
+        assert_eq!(eval_bool("1 + 2 <= 3"), true);
+    }
+
+    #[test]
+    fn comparison_result_can_be_stored() {
+        assert_eq!(eval_bool("let big = 10 > 3\nbig"), true);
+    }
+
+    #[test]
+    fn comparing_a_boolean_is_a_type_error() {
+        // strict: < needs integers; true < 5 is a type error
+        assert!(run_str("true < 5").is_err());
+    }
+
+    #[test]
+    fn chained_comparison_is_a_type_error() {
+        // 1 < 2 < 3 parses as (1 < 2) < 3 = true < 3 -> type error
+        assert!(run_str("1 < 2 < 3").is_err());
     }
 }
