@@ -176,3 +176,8 @@ becomes a permanent regression test.
   strict: a boolean never acts as a number (`1 + true` is a type error),
   rather than C-style (bool = int) or Python-style (bool coerces to int).
   The evaluator now produces a `Value` (Int | Bool).
+- 2026-12-09 — Comparison operators (`<` `<=` `>` `>=` `==` `!=`) take two
+  integers and produce a boolean; they bind looser than `+`/`-` (a new
+  grammar level above arithmetic). `==`/`!=` compare integers only for now
+  (boolean equality deferred). Strict typing makes `true < 5` and the
+  chained `1 < 2 < 3` type errors.
