@@ -2,92 +2,79 @@
 
 ## Session log
 
-### 2026-08-29, 20:07 IST
-- Resolved full environment setup (Windows PATH; Rust 1.98.0 confirmed).
-- Consolidated a nested-folder mistake into one clean project.
-- Finalized design doc (docs/DESIGN.md) and README.
-- Committed scaffolding: `cargo run` prints the banner.
-- Commits: 4e930ec (design doc), 1e1196c (skeleton).
+### 2026-08-29 — setup + scaffolding
+- Environment setup (Windows PATH; Rust 1.98.0). Clean project, design doc,
+  README, banner. Commits: 4e930ec, 1e1196c.
 
-### 2026-08-30, 22:35 IST
-- Built Token data structures + the full lexer (integers, identifiers,
-  10 keywords, `+ - * / =`, parens, `~...~` comments, Eof, line/column
-  positions, clean errors). Changed comments from `//` to `~...~`.
-- Wrote learning notes (NOTES.md sections 0-10) and a printable PDF.
-- Commits: e310eed, 28ffa6a, 5555721, 7c703a2.
+### 2026-08-30 — the lexer
+- Token types + full lexer (integers, identifiers, 10 keywords,
+  `+ - * / =`, parens, `~...~` comments, Eof, line/column, clean errors).
+  Notes 0-10. Commits: e310eed, 28ffa6a, 5555721, 7c703a2.
 
-### 2026-08-31 (10:04 start)
-- Built the AST (Expr enum, Box for recursion, BinaryOp).
-- Built the recursive-descent parser (grammar: expression -> term ->
-  factor). Precedence and left-associativity fall out of grammar layering.
-- Built the tree-walking interpreter. Children-first evaluation obeys
-  precedence for free. String->i64 decision landed here. Division-by-zero
-  handled as a runtime error.
-- Notes: NOTES.md sections 11 (AST), 12 (parser), 13 (interpreter).
-- Commits: b1c7cc9 (AST), ab5d6d5 (parser), b7d7f57 (interpreter).
+### 2026-08-31 — parser + interpreter
+- AST (Expr, Box recursion, BinaryOp). Recursive-descent parser
+  (expression -> term -> factor); precedence + left-associativity from
+  grammar layering. Tree-walking interpreter; String->i64 lands here;
+  division-by-zero as a runtime error. Notes 11-13.
+  Commits: b1c7cc9, ab5d6d5, b7d7f57.
 
-### 2026-09-01
-- Added UNARY MINUS: new `unary` grammar level below `term`, so negation
-  binds tighter than * and /; recursion handles --5. UnaryOp::Negate.
-- Added VARIABLES: Stmt type (Let, Expression) + Program; Expr::Identifier;
-  the ENVIRONMENT (HashMap<String,i64>); run/exec/eval split. Rynix became
-  a real language (multi-statement programs sharing memory).
-- Added ASSIGNMENT: Stmt::Assign; one-token lookahead (peek_next) to tell
-  `x = 10` (assignment) from `x + 2` (expression); existence check so `=`
-  only reassigns an existing variable (else error). `let` declares,
-  `=` reassigns.
-- Notes: NOTES.md sections 14 (unary minus), 15 (variables), 16 (assignment).
-- Commits: fb8dfc2 (unary minus), 7f291da (variables), 2dcbca1 (assignment).
+### 2026-09-01 — unary minus, variables, assignment
+- Unary minus (new `unary` level). Variables (Stmt, Program, Identifier,
+  the environment HashMap, run/exec/eval). Assignment (Stmt::Assign,
+  one-token lookahead, existence check). Notes 14-16.
+  Commits: fb8dfc2, 7f291da, 2dcbca1.
 
-### 2026-12-06, ~23:30 IST
-- Resumed after a ~3-month gap (final-year project, exams, back recovery).
-- Confirmed the build was still green (52 tests) before changing anything.
-- Decided sequencing: B (booleans/comparisons) BEFORE A (print), because
-  `print` is then built once against the final value model.
-- B1 DONE — booleans and a real value type:
-  - New `Value` enum (Int | Bool); `eval` now returns `Value`, not i64.
-  - Environment is now HashMap<String, Value>.
-  - `true` / `false` literals (Expr::Bool); the lexer already had the
-    keywords from session two.
-  - STRICT typing via an `as_int` helper: booleans never act as numbers.
-    `1 + true`, `-true`, `true * 3` are runtime TYPE ERRORS. Chosen over
-    C-style (bool=int) and Python-style (bool coerces to int) to match
-    the safety-flavoured philosophy.
-  - Display impl so values print as `15` / `true`.
-- 63 passing tests (up from 52), no warnings.
-- Notes: NOTES.md section 17 (booleans + value type).
-- Commits: 7a5f7f5 (feat: booleans), plus a docs commit for this update.
+### 2026-12-06 — B1: booleans (after a ~3-month gap)
+- Resumed; confirmed green (52 tests). Chose B (booleans/comparisons)
+  before A (print). B1 done: `Value` enum (Int | Bool); eval returns Value;
+  env is HashMap<String,Value>; `true`/`false` literals; STRICT typing via
+  `as_int` (booleans never do arithmetic); Display impl. 63 tests.
+  Notes 17. Commit 7a5f7f5 + four per-file docs commits.
+
+### 2026-12-08 — B2: comparison operators
+- Dropped pre-code comprehension checks in favour of an end-of-topic
+  revision. Switched to one-commit-per-file always (even within a feature).
+- B2 done: six comparison operators (`<` `<=` `>` `>=` `==` `!=`). Lexer
+  two-char lookahead (match_char/read_operator); `=` left single_char_token.
+  New parser level `parse_comparison` above `parse_additive` (renamed).
+  Eval: comparisons produce Value::Bool via strict as_int. `==`/`!=` on
+  integers only for now. 82 tests.
+  Commits: b6e10d2, bdbd6fa, 1dbc3f0, c9e72bc, 670f951, 20e2ffe (one per file).
+
+### 2026-12-09 — revision + docs
+- End-of-topic revision of everything built so far; Notes 18; refreshed
+  printable PDF; docs updated. (This entry + per-file docs commits.)
 
 ## Snapshot
-- Current version: v0.5.0 — Rynix has two value types (int, bool) with
-  strict type checking.
-- Current milestone: B1 (booleans) complete. Next: B2 (comparison
-  operators), then A (print statement).
+- Current version: v0.5.1 — two value types (int, bool) with strict typing;
+  arithmetic, variables, mutation, and comparisons all working.
+- Milestone: B1 + B2 complete (booleans exist AND can be computed from
+  comparisons). Next: control flow (if/while) — or a print statement first.
 
 ## What works
-- Full pipeline: source text -> tokens -> AST -> executed program.
-- Arithmetic: + - * /, nested parentheses, correct precedence and
-  left-associativity, unary minus (-5, --5, -(3+2)), integer (i64)
-  semantics.
-- Values: integers AND booleans (`true` / `false`). A `Value` enum
-  (Int | Bool) is what evaluation produces.
-- Strict typing: booleans never participate in arithmetic; `1 + true`,
-  `-true`, `true * 3` are clean runtime type errors.
-- Variables: `let` declares (create/overwrite); `x = value` reassigns an
-  existing variable (errors if undefined); variables may hold booleans.
-- Errors at every phase: illegal char / unterminated comment (lexer);
-  malformed statement / missing paren / let-without-name (parser);
-  division by zero / undefined variable / assign-to-undefined / type
-  mismatch (runtime).
-- 63 passing tests, no warnings.
-- Repo: MohammadSaqlain124/rynix, branch main, all pushed.
+- Full pipeline: source -> tokens -> AST -> executed program.
+- Arithmetic: + - * /, parentheses, precedence, left-associativity, unary
+  minus, i64 semantics.
+- Values: integers AND booleans (`true`/`false`); a `Value` enum.
+- Comparisons: < <= > >= == != take integers, produce booleans; bind looser
+  than + and -.
+- Strict typing: booleans never do arithmetic or get compared as numbers;
+  `1 + true`, `true < 5`, chained `1 < 2 < 3` are clean type errors.
+- Variables: `let` declares/overwrites; `x = value` reassigns an existing
+  variable; variables may hold booleans.
+- Errors at every phase: lexer (illegal char, unterminated comment, lone
+  `!`), parser (malformed statement, missing paren), runtime (division by
+  zero, undefined variable, assign-to-undefined, type mismatch).
+- 82 passing tests, no warnings. Repo pushed; one commit per file.
 
-## Architecture (current)
-- src/lexer/       — token.rs, lexer.rs, mod.rs
-- src/parser/      — ast.rs (Expr incl. Bool; Stmt), parser.rs, mod.rs
-- src/interpreter/ — eval.rs (Value enum, Env, as_int, run/exec/eval), mod.rs
-- src/main.rs      — wires the pipeline; runs a program; prints the result
-- docs/            — DESIGN.md, NOTES.md, PROJECT_STATE.md, README.md
+## Architecture
+- src/lexer/       — token.rs, lexer.rs (match_char, read_operator), mod.rs
+- src/parser/      — ast.rs (Expr, Stmt, BinaryOp incl. comparisons),
+                     parser.rs (comparison -> additive -> term -> unary ->
+                     factor), mod.rs
+- src/interpreter/ — eval.rs (Value, Env, as_int, run/exec/eval), mod.rs
+- src/main.rs      — runs a program, prints the result
+- docs/            — DESIGN.md, NOTES.md (0-18), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program              -> statement*
@@ -95,7 +82,9 @@
     let_statement        -> "let" IDENTIFIER "=" expression
     assignment           -> IDENTIFIER "=" expression
     expression_statement -> expression
-    expression -> term (("+" | "-") term)*
+    expression -> comparison
+    comparison -> additive (("<"|"<="|">"|">="|"=="|"!=") additive)*
+    additive   -> term (("+" | "-") term)*
     term       -> unary (("*" | "/") unary)*
     unary      -> "-" unary | factor
     factor     -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
@@ -103,33 +92,28 @@
 ## Decisions locked
 - Name: Rynix. Extension: .ryx. Implementation: Rust.
 - Philosophy: diagnostics-first, DSA-capable, safety-flavoured, GC-backed.
-- Strategy: tree-walk interpreter (DONE) -> bytecode VM -> deferred native
-  back-end.
-- Integers: i64 semantics; literals kept as String through lexer+parser,
-  converted to i64 only in the evaluator (swappable to bignum in one line).
+- Strategy: tree-walk interpreter (current) -> bytecode VM -> native back-end.
+- Integers: i64; literals kept as String through lexer+parser, converted in
+  the evaluator (swappable to bignum in one place).
 - Comments: ~ ... ~ (multi-line; unterminated is an error).
 - Grammar layering encodes precedence; the evaluator is precedence-agnostic.
-- Mutability: `let` declares-or-overwrites; `=` reassigns an existing
-  variable only (assign-to-undefined is an error).
-- Booleans: a DISTINCT value type (not C-style int-as-bool, not
-  Python-style coercion). Strict — booleans never do arithmetic;
-  `1 + true` is a type error.
+- Mutability: `let` declares-or-overwrites; `=` reassigns existing only.
+- Booleans: a distinct type; strict (no bool arithmetic, no bool comparison
+  as numbers). Comparisons: `==`/`!=` on integers only for now.
 
 ## Known limitations
-- No comparison operators yet (`<`, `>`, `==`, `!=`, `<=`, `>=`) — that is
-  B2, the next step.
-- No output from within the language (no `print`) — only the final value
-  is shown. That is A, after B2.
-- No control flow (no if / while).
+- No control flow yet (no if / while) — the next big step; conditions
+  (booleans) now exist, so we are ready for it.
+- No output from within the language (no `print`).
+- No boolean equality (`true == false`) yet — a small add-on.
 - Integers and booleans only (no floats, strings).
 - No functions (fn/return reserved but unused).
 
-## Next milestone
-- B2 — comparison operators (`<`, `>`, `==`, `!=`, `<=`, `>=`): take
-  integers, produce booleans. New lexer tokens (two-char ones need
-  lookahead), a new precedence level (comparisons bind looser than +/-),
-  and eval rules returning Value::Bool. Groundwork for if/while.
-- Then A — a `print` statement for output mid-run.
+## Next milestone (decide next session)
+- `if` / `else` (and then `while`): control flow. This is the leap to a
+  Turing-complete language. Needs a block/statement-list concept and a
+  boolean condition (which we now have).
+- OR a `print` statement first (small, gives visible output mid-run).
 
 ## Next task
-- Build B2 (comparisons). After B2: full recap + refreshed NOTES PDF.
+- Decide: control flow (if/while) vs print. Then build it.
