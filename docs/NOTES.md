@@ -1070,3 +1070,83 @@ Rynix has two value types (int, bool) with strict type checking.
 `let ready = true` works; `1 + true` is a clean type error. 63 passing
 tests. Next: comparison operators (`<`, `==`, ...) that TAKE integers and
 PRODUCE booleans — the groundwork for `if`/`while`.
+
+---
+
+## 18. Comparison operators (B2)
+
+B1 made booleans EXIST (true / false literals). B2 adds the operators that
+PRODUCE booleans by comparing integers: `<`, `<=`, `>`, `>=`, `==`, `!=`.
+Now `3 < 5` evaluates to `true`. Together, B1 + B2 are the groundwork for
+`if` / `while` (a condition is a boolean, and a comparison is how you make
+one).
+
+### Lexer: two-character operators
+
+`<` and `>` are single characters, but `<=`, `>=`, `==`, `!=` are TWO. So
+the lexer must look one character ahead. The helper:
+
+    fn match_char(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) { self.advance(); true }
+        else { false }
+    }
+
+`read_operator` reads the first char, then asks `match_char('=')`:
+- `<` -> LessEqual if `=` follows, else Less
+- `>` -> GreaterEqual / Greater
+- `=` -> EqualEqual (==) / Equals (= assignment, which we already had)
+- `!` -> BangEqual (!=); a lone `!` is a lex error for now
+
+This is why `=` moved OUT of single_char_token: it is no longer always one
+character wide.
+
+### Parser: a new precedence level
+
+Comparisons bind LOOSER than + and -. By the rule "looser = higher in the
+grammar = built last", the comparison level sits ABOVE the arithmetic one:
+
+    expression -> comparison
+    comparison -> additive (COMPARE_OP additive)*
+    additive   -> term (("+" | "-") term)*
+    term       -> unary (("*" | "/") unary)*
+
+So `1 + 2 < 3` parses as `(1 + 2) < 3`: each side of the `<` is a full
+`additive`, so the arithmetic finishes first, THEN the comparison joins
+the two results. (The old parse_expression body that did +/- is now
+parse_additive; parse_expression just delegates to parse_comparison.)
+
+### Evaluator: comparisons produce Value::Bool
+
+This is where B1 and B2 meet. Comparison operands go through the same
+strict `as_int` from B1, but the RESULT is a boolean:
+
+    BinaryOp::Less  => Ok(Value::Bool(l < r)),
+    BinaryOp::Equal => Ok(Value::Bool(l == r)),
+    ... (<=, >, >=, !=)
+
+Two things fall out for free from strict typing:
+- `true < 5` is a type error (a boolean can't be compared as a number).
+- `1 < 2 < 3` is ALSO a type error: it parses as `(1 < 2) < 3` = `true < 3`,
+  and feeding a boolean into `<` fails. Many languages mishandle chained
+  comparisons; Rynix catches it.
+
+### Design choice: == and != on integers only (for now)
+
+All six comparisons take two integers and produce a bool — uniform. `3 == 3`
+works; `true == false` is a type error for now. Boolean equality is a small,
+clean add-on for later.
+
+### Files
+- src/lexer/token.rs      — six new operator token kinds.
+- src/lexer/lexer.rs      — match_char + read_operator (two-char lookahead);
+                            `=` removed from single_char_token.
+- src/parser/ast.rs       — six comparison variants on BinaryOp.
+- src/parser/parser.rs    — parse_comparison level; parse_additive (renamed).
+- src/interpreter/eval.rs — six comparison arms producing Value::Bool.
+- src/main.rs             — demo: `x > y + 5`.
+
+### Status
+Rynix computes booleans from integer comparisons. `10 > 3` -> true;
+`1 + 2 < 3` -> false; `true < 5` and `1 < 2 < 3` are clean type errors.
+82 passing tests. Next: either a `print` statement, or `if`/`while` control
+flow now that conditions (booleans) exist.
