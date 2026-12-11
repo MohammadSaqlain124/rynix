@@ -75,6 +75,10 @@ impl Parser {
             return self.parse_while_statement();
         }
 
+        if self.peek().kind == TokenKind::Print {
+            return self.parse_print_statement();
+        }
+
         // Lookahead: an identifier followed by "=" is an assignment.
         if let TokenKind::Identifier(_) = self.peek().kind {
             if self.peek_next().kind == TokenKind::Equals {
@@ -170,6 +174,13 @@ impl Parser {
         let condition = self.parse_expression()?;
         let body = self.parse_block()?;
         Ok(Stmt::While { condition, body })
+    }
+
+    // print_statement -> "print" expression
+    fn parse_print_statement(&mut self) -> Result<Stmt, String> {
+        self.advance(); // consume "print"
+        let value = self.parse_expression()?;
+        Ok(Stmt::Print(value))
     }
 
     // expression -> comparison  (the entry point is the loosest level)
@@ -618,6 +629,17 @@ mod tests {
     #[test]
     fn while_missing_block_errors() {
         assert!(parse_str("while x x = 1").is_err());
+    }
+    #[test]
+    fn print_statement_parses() {
+        let stmt = parse_one("print x + 1");
+        assert!(matches!(stmt, Stmt::Print(_)));
+    }
+
+    #[test]
+    fn print_with_parentheses_parses() {
+        let stmt = parse_one("print(42)");
+        assert!(matches!(stmt, Stmt::Print(_)));
     }
 }
 
