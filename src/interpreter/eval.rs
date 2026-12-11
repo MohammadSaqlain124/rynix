@@ -97,6 +97,14 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
             Ok(None)
         }
 
+        // while: re-check the condition each pass; run the body while true.
+        Stmt::While { condition, body } => {
+            while as_bool(eval(condition, env)?)? {
+                exec_block(body, env)?;
+            }
+            Ok(None)
+        }
+
         Stmt::Expression(expr) => {
             let v = eval(expr, env)?;
             Ok(Some(v))
@@ -386,6 +394,34 @@ mod tests {
     #[test]
     fn nested_if_runs_inner_block() {
         assert_eq!(eval_int("let r = 0\nif true { if 2 > 1 { r = 7 } }\nr").unwrap(), 7);
+    }
+    // --- Control flow: while loops ---
+
+    #[test]
+    fn while_sums_numbers() {
+        // 1 + 2 + 3 + 4 + 5 = 15
+        assert_eq!(
+            eval_int("let i = 1\nlet sum = 0\nwhile i <= 5 { sum = sum + i\ni = i + 1 }\nsum").unwrap(),
+            15
+        );
+    }
+
+    #[test]
+    fn while_false_condition_never_runs() {
+        assert_eq!(eval_int("let r = 0\nwhile false { r = 1 }\nr").unwrap(), 0);
+    }
+
+    #[test]
+    fn while_counts_down() {
+        assert_eq!(
+            eval_int("let n = 3\nlet count = 0\nwhile n > 0 { n = n - 1\ncount = count + 1 }\ncount").unwrap(),
+            3
+        );
+    }
+
+    #[test]
+    fn while_condition_must_be_boolean() {
+        assert!(run_str("while 1 { }").is_err());
     }
 }
 
