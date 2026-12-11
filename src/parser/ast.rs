@@ -41,6 +41,15 @@ pub enum Stmt {
     // variable that was never declared is an error (checked at runtime).
     Assign { name: String, value: Expr },
 
+    // if condition { then_block } else { else_block }  (else optional).
+    // A block is a list of statements. For `else if`, else_block holds a
+    // single nested If statement.
+    If {
+        condition: Expr,
+        then_block: Vec<Stmt>,
+        else_block: Option<Vec<Stmt>>,
+    },
+
     // A bare expression on its own, e.g. `y * 10`.
     Expression(Expr),
 }
