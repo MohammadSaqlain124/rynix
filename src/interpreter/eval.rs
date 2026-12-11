@@ -30,6 +30,15 @@ fn as_int(value: Value) -> Result<i64, String> {
     }
 }
 
+// Pull a boolean out of a value, or report a type error. An `if` condition
+// must be a boolean; `if 5 { }` is a type error.
+fn as_bool(value: Value) -> Result<bool, String> {
+    match value {
+        Value::Bool(b) => Ok(b),
+        Value::Int(_) => Err("expected a boolean, found a number".to_string()),
+    }
+}
+
 // The environment: remembers variable values by name. Values can be
 // integers or booleans, so this maps names to `Value`.
 pub type Env = HashMap<String, Value>;
@@ -38,12 +47,18 @@ pub type Env = HashMap<String, Value>;
 // Returns the value of the last statement if it was an expression.
 pub fn run(program: &Program) -> Result<Option<Value>, String> {
     let mut env = Env::new();
+    exec_block(program, &mut env)
+}
+
+// Execute a list of statements in order, returning the value of the last
+// one (if it was an expression). Used for the whole program and for the
+// body of an `if` block. Flat scope for now: a block shares the caller's
+// environment, so variables set inside it stay visible afterwards.
+fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Option<Value>, String> {
     let mut last_value = None;
-
-    for stmt in program {
-        last_value = exec(stmt, &mut env)?;
+    for stmt in statements {
+        last_value = exec(stmt, env)?;
     }
-
     Ok(last_value)
 }
 
@@ -64,6 +79,21 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
             }
             let v = eval(value, env)?;
             env.insert(name.clone(), v);
+            Ok(None)
+        }
+
+        // if: run the chosen block. The condition must be a boolean.
+        // An `if` is a statement, so it produces no value of its own.
+        Stmt::If {
+            condition,
+            then_block,
+            else_block,
+        } => {
+            if as_bool(eval(condition, env)?)? {
+                exec_block(then_block, env)?;
+            } else if let Some(else_statements) = else_block {
+                exec_block(else_statements, env)?;
+            }
             Ok(None)
         }
 
@@ -314,4 +344,48 @@ mod tests {
         // 1 < 2 < 3 parses as (1 < 2) < 3 = true < 3 -> type error
         assert!(run_str("1 < 2 < 3").is_err());
     }
+    // --- Control flow: if / else ---
+
+    #[test]
+    fn if_true_runs_then_block() {
+        assert_eq!(eval_int("let r = 0\nif 1 < 2 { r = 10 }\nr").unwrap(), 10);
+    }
+
+    #[test]
+    fn if_false_skips_then_block() {
+        assert_eq!(eval_int("let r = 0\nif 2 < 1 { r = 10 }\nr").unwrap(), 0);
+    }
+
+    #[test]
+    fn if_else_takes_else_branch() {
+        assert_eq!(
+            eval_int("let r = 0\nif 2 < 1 { r = 10 } else { r = 20 }\nr").unwrap(),
+            20
+        );
+    }
+
+    #[test]
+    fn else_if_chain_picks_the_right_branch() {
+        assert_eq!(
+            eval_int("let x = 5\nlet r = 0\nif x > 10 { r = 1 } else if x > 3 { r = 2 } else { r = 3 }\nr").unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn non_boolean_condition_is_a_type_error() {
+        assert!(run_str("if 5 { }").is_err());
+    }
+
+    #[test]
+    fn flat_scope_variable_persists_after_block() {
+        // Flat scope (for now): a variable set inside a block is visible after.
+        assert_eq!(eval_int("let r = 0\nif true { r = 9 }\nr").unwrap(), 9);
+    }
+
+    #[test]
+    fn nested_if_runs_inner_block() {
+        assert_eq!(eval_int("let r = 0\nif true { if 2 > 1 { r = 7 } }\nr").unwrap(), 7);
+    }
 }
+
