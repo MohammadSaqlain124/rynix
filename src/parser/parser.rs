@@ -67,6 +67,10 @@ impl Parser {
             return self.parse_let_statement();
         }
 
+        if self.peek().kind == TokenKind::If {
+            return self.parse_if_statement();
+        }
+
         // Lookahead: an identifier followed by "=" is an assignment.
         if let TokenKind::Identifier(_) = self.peek().kind {
             if self.peek_next().kind == TokenKind::Equals {
@@ -116,6 +120,44 @@ impl Parser {
         self.expect(TokenKind::Equals)?;
         let value = self.parse_expression()?;
         Ok(Stmt::Assign { name, value })
+    }
+
+    // if_statement -> "if" expression block ("else" (if_statement | block))?
+    fn parse_if_statement(&mut self) -> Result<Stmt, String> {
+        self.advance(); // consume "if"
+        let condition = self.parse_expression()?;
+        let then_block = self.parse_block()?;
+
+        let else_block = if self.peek().kind == TokenKind::Else {
+            self.advance(); // consume "else"
+            if self.peek().kind == TokenKind::If {
+                // `else if ...` — the else branch is a single nested if.
+                Some(vec![self.parse_if_statement()?])
+            } else {
+                Some(self.parse_block()?)
+            }
+        } else {
+            None
+        };
+
+        Ok(Stmt::If {
+            condition,
+            then_block,
+            else_block,
+        })
+    }
+
+    // block -> "{" statement* "}"
+    fn parse_block(&mut self) -> Result<Vec<Stmt>, String> {
+        self.expect(TokenKind::LeftBrace)?;
+        let mut statements = Vec::new();
+        while self.peek().kind != TokenKind::RightBrace
+            && self.peek().kind != TokenKind::Eof
+        {
+            statements.push(self.parse_statement()?);
+        }
+        self.expect(TokenKind::RightBrace)?;
+        Ok(statements)
     }
 
     // expression -> comparison  (the entry point is the loosest level)
@@ -492,4 +534,59 @@ mod tests {
     fn missing_closing_paren_errors() {
         assert!(parse_str("(1 + 2").is_err());
     }
+    #[test]
+    fn if_statement_parses() {
+        let stmt = parse_one("if x < 10 { x = 1 }");
+        assert!(matches!(stmt, Stmt::If { .. }));
+    }
+
+    #[test]
+    fn if_without_else_has_no_else_block() {
+        let stmt = parse_one("if x { x = 1 }");
+        match stmt {
+            Stmt::If { else_block, .. } => assert!(else_block.is_none()),
+            _ => panic!("expected an if statement"),
+        }
+    }
+
+    #[test]
+    fn if_else_parses() {
+        let stmt = parse_one("if x { x = 1 } else { x = 2 }");
+        match stmt {
+            Stmt::If { else_block, .. } => assert!(else_block.is_some()),
+            _ => panic!("expected an if statement"),
+        }
+    }
+
+    #[test]
+    fn else_if_parses_as_nested_if() {
+        let stmt = parse_one("if x { x = 1 } else if y { x = 2 }");
+        match stmt {
+            Stmt::If { else_block: Some(block), .. } => {
+                assert_eq!(block.len(), 1);
+                assert!(matches!(block[0], Stmt::If { .. }));
+            }
+            _ => panic!("expected an if with a nested else-if"),
+        }
+    }
+
+    #[test]
+    fn block_with_multiple_statements() {
+        let stmt = parse_one("if x { let a = 1\nlet b = 2\na = b }");
+        match stmt {
+            Stmt::If { then_block, .. } => assert_eq!(then_block.len(), 3),
+            _ => panic!("expected an if statement"),
+        }
+    }
+
+    #[test]
+    fn missing_closing_brace_errors() {
+        assert!(parse_str("if x { x = 1").is_err());
+    }
+
+    #[test]
+    fn missing_block_after_if_errors() {
+        assert!(parse_str("if x x = 1").is_err());
+    }
 }
+
