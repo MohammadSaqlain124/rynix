@@ -8,14 +8,13 @@ use parser::parser::Parser;
 
 fn main() {
     let source = "\
-let x = 7
-let sign = 0
-if x > 0 {
-    sign = 1
-} else {
-    sign = -1
+let i = 1
+let sum = 0
+while i <= 5 {
+    sum = sum + i
+    i = i + 1
 }
-sign";
+sum";
 
     println!("Rynix v0.1.0 — running program:\n{}\n", source);
 
