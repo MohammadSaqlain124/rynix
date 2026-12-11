@@ -57,6 +57,9 @@ pub enum Stmt {
         body: Vec<Stmt>,
     },
 
+    // print expression — evaluate it and send its text to output.
+    Print(Expr),
+
     // A bare expression on its own, e.g. `y * 10`.
     Expression(Expr),
 }
