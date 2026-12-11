@@ -9,12 +9,10 @@ use parser::parser::Parser;
 fn main() {
     let source = "\
 let i = 1
-let sum = 0
-while i <= 5 {
-    sum = sum + i
+while i <= 3 {
+    print i * i
     i = i + 1
-}
-sum";
+}";
 
     println!("Rynix v0.1.0 — running program:\n{}\n", source);
 
@@ -37,8 +35,14 @@ sum";
     };
 
     match run(&program) {
-        Ok(Some(value)) => println!("Result: {}", value),
-        Ok(None) => println!("(program produced no value)"),
+        Ok(out) => {
+            for line in &out.printed {
+                println!("{}", line);
+            }
+            if let Some(value) = out.value {
+                println!("Result: {}", value);
+            }
+        }
         Err(message) => println!("Runtime error: {}", message),
     }
 }
