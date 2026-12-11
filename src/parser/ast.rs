@@ -50,6 +50,13 @@ pub enum Stmt {
         else_block: Option<Vec<Stmt>>,
     },
 
+    // while condition { body } — run the body repeatedly while the
+    // condition (a boolean) stays true.
+    While {
+        condition: Expr,
+        body: Vec<Stmt>,
+    },
+
     // A bare expression on its own, e.g. `y * 10`.
     Expression(Expr),
 }
