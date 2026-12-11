@@ -215,6 +215,7 @@ fn keyword_kind(word: &str) -> Option<TokenKind> {
         "return" => Some(TokenKind::Return),
         "true" => Some(TokenKind::True),
         "false" => Some(TokenKind::False),
+        "print" => Some(TokenKind::Print),
         _ => None,
     }
 }
@@ -425,6 +426,12 @@ mod tests {
             kinds,
             vec![TokenKind::LeftBrace, TokenKind::RightBrace, TokenKind::Eof]
         );
+    }
+    #[test]
+    fn print_is_a_keyword() {
+        let mut lexer = Lexer::new("print");
+        let tokens = lexer.tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Print);
     }
 }
 
