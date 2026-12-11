@@ -43,6 +43,8 @@ pub enum TokenKind {
     // Grouping
     LeftParen,   // (
     RightParen,  // )
+    LeftBrace,   // {
+    RightBrace,  // }
 
     // Marks the end of input. The parser relies on this to know when to
     // stop, instead of repeatedly checking "are there more tokens?".
