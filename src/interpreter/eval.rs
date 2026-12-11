@@ -45,25 +45,40 @@ pub type Env = HashMap<String, Value>;
 
 // Run a whole program, threading one environment through all statements.
 // Returns the value of the last statement if it was an expression.
-pub fn run(program: &Program) -> Result<Option<Value>, String> {
+// What running a program produces: the lines it printed, plus the value of
+// its last expression statement (if any). Collecting output rather than
+// printing directly keeps evaluation testable and lets output be redirected.
+#[derive(Debug, PartialEq)]
+pub struct Output {
+    pub printed: Vec<String>,
+    pub value: Option<Value>,
+}
+
+pub fn run(program: &Program) -> Result<Output, String> {
     let mut env = Env::new();
-    exec_block(program, &mut env)
+    let mut printed = Vec::new();
+    let value = exec_block(program, &mut env, &mut printed)?;
+    Ok(Output { printed, value })
 }
 
 // Execute a list of statements in order, returning the value of the last
 // one (if it was an expression). Used for the whole program and for the
 // body of an `if` block. Flat scope for now: a block shares the caller's
 // environment, so variables set inside it stay visible afterwards.
-fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Option<Value>, String> {
+fn exec_block(
+    statements: &[Stmt],
+    env: &mut Env,
+    printed: &mut Vec<String>,
+) -> Result<Option<Value>, String> {
     let mut last_value = None;
     for stmt in statements {
-        last_value = exec(stmt, env)?;
+        last_value = exec(stmt, env, printed)?;
     }
     Ok(last_value)
 }
 
 // Execute one statement.
-fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
+fn exec(stmt: &Stmt, env: &mut Env, printed: &mut Vec<String>) -> Result<Option<Value>, String> {
     match stmt {
         // `let` DECLARES: always insert (create or overwrite).
         Stmt::Let { name, value } => {
@@ -90,9 +105,9 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
             else_block,
         } => {
             if as_bool(eval(condition, env)?)? {
-                exec_block(then_block, env)?;
+                exec_block(then_block, env, printed)?;
             } else if let Some(else_statements) = else_block {
-                exec_block(else_statements, env)?;
+                exec_block(else_statements, env, printed)?;
             }
             Ok(None)
         }
@@ -100,8 +115,15 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Option<Value>, String> {
         // while: re-check the condition each pass; run the body while true.
         Stmt::While { condition, body } => {
             while as_bool(eval(condition, env)?)? {
-                exec_block(body, env)?;
+                exec_block(body, env, printed)?;
             }
+            Ok(None)
+        }
+
+        // print: evaluate the expression and record its text as output.
+        Stmt::Print(expr) => {
+            let v = eval(expr, env)?;
+            printed.push(format!("{}", v));
             Ok(None)
         }
 
@@ -168,7 +190,7 @@ mod tests {
     use crate::lexer::lexer::Lexer;
     use crate::parser::parser::Parser;
 
-    fn run_str(source: &str) -> Result<Option<Value>, String> {
+    fn run_str(source: &str) -> Result<Output, String> {
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize()?;
         let mut parser = Parser::new(tokens);
@@ -178,7 +200,7 @@ mod tests {
 
     // Run a program expected to yield an integer value.
     fn eval_int(source: &str) -> Result<i64, String> {
-        match run_str(source)?.expect("expected a value") {
+        match run_str(source)?.value.expect("expected a value") {
             Value::Int(n) => Ok(n),
             Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
         }
@@ -186,10 +208,15 @@ mod tests {
 
     // Run a program expected to yield a boolean value.
     fn eval_bool(source: &str) -> bool {
-        match run_str(source).unwrap().expect("expected a value") {
+        match run_str(source).unwrap().value.expect("expected a value") {
             Value::Bool(b) => b,
             Value::Int(n) => panic!("expected a boolean, got integer {}", n),
         }
+    }
+
+    // Run a program and return its printed output as one string.
+    fn output_of(source: &str) -> String {
+        run_str(source).unwrap().printed.join("\n")
     }
 
     #[test]
@@ -422,6 +449,35 @@ mod tests {
     #[test]
     fn while_condition_must_be_boolean() {
         assert!(run_str("while 1 { }").is_err());
+    }
+    // --- print ---
+
+    #[test]
+    fn print_outputs_a_number() {
+        assert_eq!(output_of("print 42"), "42");
+    }
+
+    #[test]
+    fn print_outputs_a_boolean() {
+        assert_eq!(output_of("print 3 < 5"), "true");
+    }
+
+    #[test]
+    fn print_evaluates_the_expression() {
+        assert_eq!(output_of("print 2 + 3 * 4"), "14");
+    }
+
+    #[test]
+    fn print_in_a_loop_shows_each_step() {
+        assert_eq!(
+            output_of("let i = 1\nwhile i <= 3 { print i\ni = i + 1 }"),
+            "1\n2\n3"
+        );
+    }
+
+    #[test]
+    fn print_undefined_variable_errors() {
+        assert!(run_str("print x").is_err());
     }
 }
 
