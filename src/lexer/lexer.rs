@@ -189,6 +189,8 @@ fn single_char_token(c: char) -> Option<TokenKind> {
         '/' => Some(TokenKind::Slash),
         '(' => Some(TokenKind::LeftParen),
         ')' => Some(TokenKind::RightParen),
+        '{' => Some(TokenKind::LeftBrace),
+        '}' => Some(TokenKind::RightBrace),
         _ => None,
     }
 }
@@ -414,4 +416,15 @@ mod tests {
         let mut lexer = Lexer::new("!5");
         assert!(lexer.tokenize().is_err());
     }
+    #[test]
+    fn braces_are_tokenized() {
+        let mut lexer = Lexer::new("{ }");
+        let tokens = lexer.tokenize().unwrap();
+        let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![TokenKind::LeftBrace, TokenKind::RightBrace, TokenKind::Eof]
+        );
+    }
 }
+
