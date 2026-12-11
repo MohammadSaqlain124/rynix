@@ -71,6 +71,10 @@ impl Parser {
             return self.parse_if_statement();
         }
 
+        if self.peek().kind == TokenKind::While {
+            return self.parse_while_statement();
+        }
+
         // Lookahead: an identifier followed by "=" is an assignment.
         if let TokenKind::Identifier(_) = self.peek().kind {
             if self.peek_next().kind == TokenKind::Equals {
@@ -158,6 +162,14 @@ impl Parser {
         }
         self.expect(TokenKind::RightBrace)?;
         Ok(statements)
+    }
+
+    // while_statement -> "while" expression block
+    fn parse_while_statement(&mut self) -> Result<Stmt, String> {
+        self.advance(); // consume "while"
+        let condition = self.parse_expression()?;
+        let body = self.parse_block()?;
+        Ok(Stmt::While { condition, body })
     }
 
     // expression -> comparison  (the entry point is the loosest level)
@@ -587,6 +599,25 @@ mod tests {
     #[test]
     fn missing_block_after_if_errors() {
         assert!(parse_str("if x x = 1").is_err());
+    }
+    #[test]
+    fn while_statement_parses() {
+        let stmt = parse_one("while x < 10 { x = x + 1 }");
+        assert!(matches!(stmt, Stmt::While { .. }));
+    }
+
+    #[test]
+    fn while_body_can_have_multiple_statements() {
+        let stmt = parse_one("while x { a = 1\nb = 2 }");
+        match stmt {
+            Stmt::While { body, .. } => assert_eq!(body.len(), 2),
+            _ => panic!("expected a while statement"),
+        }
+    }
+
+    #[test]
+    fn while_missing_block_errors() {
+        assert!(parse_str("while x x = 1").is_err());
     }
 }
 
