@@ -26,6 +26,7 @@ pub enum TokenKind {
     Return,
     True,
     False,
+    Print,
 
     // Operators
     Plus,         // +
