@@ -191,6 +191,7 @@ fn single_char_token(c: char) -> Option<TokenKind> {
         ')' => Some(TokenKind::RightParen),
         '{' => Some(TokenKind::LeftBrace),
         '}' => Some(TokenKind::RightBrace),
+        ',' => Some(TokenKind::Comma),
         _ => None,
     }
 }
