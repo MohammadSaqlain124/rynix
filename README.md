@@ -9,8 +9,9 @@ complexity treated as a first-class concern.
 
 **Status:** early development (v0.6) — a working, Turing-complete
 tree-walking interpreter: arithmetic, variables, mutation, booleans,
-comparisons, `if`/`else`, `while` loops, and `print`. Next: block scoping
-and functions. See [`docs/DESIGN.md`](docs/DESIGN.md) for the language
+comparisons, `if`/`else`, `while` loops, `print`, and block-scoped
+variables. Next: functions. See [`docs/DESIGN.md`](docs/DESIGN.md) for the
+language
 design and [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
 ## Example
