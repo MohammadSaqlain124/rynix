@@ -32,12 +32,16 @@
   directly, so it is testable and redirectable). 112 tests.
   Commits: one per file (brace tokens, if/else, while, print).
 
-### 2026-12-14 — revision + docs
+### 2026-12-14 — revision, docs, block scoping
 - Consolidated revision of if/else, while, print; Notes 19-21; refreshed
-  printable PDF; docs updated. (This entry + per-file docs commits.)
+  printable PDF; docs updated.
+- Block scoping: the environment is now a stack of scopes. `let` is
+  block-local (shadows); `=` reaches outward; blocks push/pop a scope.
+  Notes 22. Commit: 4a25c8b.
 
 ## Snapshot
-- Current version: v0.6.0 — a Turing-complete interpreted language:
+- Current version: v0.6.1 — a Turing-complete interpreted language, now
+  with block-scoped variables:
   branches (if/else), loops (while), variables, mutation, booleans,
   comparisons, arithmetic, and output (print).
 - Milestone: control flow + output complete. Rynix can express any
@@ -53,7 +57,8 @@
 - Comparisons: < <= > >= == != (integers -> boolean).
 - Variables: `let` declares/overwrites; `x = value` reassigns existing.
 - Control flow: `if` / `else` / `else if`; `while` loops. Blocks `{ ... }`
-  with flat scope (variables leak out — block scoping is a later step).
+  are block-scoped: a `let` inside is local and vanishes when the block
+  ends; `=` reaches outward to an existing variable; inner `let` shadows.
 - Output: `print <expression>`, collected into a returned buffer.
 - Errors at every phase: lexer, parser, runtime (division by zero,
   undefined variable, assign-to-undefined, type mismatch).
@@ -96,20 +101,22 @@
 - Booleans: a distinct type; strict (no bool arithmetic/comparison as
   numbers; conditions must be booleans). `==`/`!=` on integers only for now.
 - Control flow: braces `{ }`, no parens around the condition; `if` is a
-  statement; `else if` = nested if; flat scope for now.
+  statement; `else if` = nested if.
+- Scope: block-scoped via a stack of scopes. `let` defines in the innermost
+  scope (local; shadows an outer name); `=` updates an existing variable in
+  any enclosing scope; blocks push/pop a scope (while: per iteration).
 - print: a keyword; output collected into a buffer (testable, redirectable),
   not printed directly from the evaluator.
 
 ## Known limitations
-- Flat scope only (no block-scoped variables yet) — a clean next step.
 - No functions (fn / return reserved but unused).
 - Integers and booleans only (no floats, strings, arrays).
 - No boolean equality (`true == false`) yet.
 
-## Next milestone (decide next session)
-- Candidates: (a) block scoping (make the environment nested); (b)
-  functions (fn / return) — the next big expressiveness leap; (c) a data
-  type such as strings or arrays.
+## Next milestone
+- Functions (fn / return): definitions, calls, parameters, recursion. A
+  function call reuses the scope stack — run the body in a fresh scope with
+  the parameters pre-defined. The next big expressiveness leap.
 
 ## Next task
-- Decide a/b/c (Claude will lay out trade-offs), then build.
+- Build functions (fn / return).
