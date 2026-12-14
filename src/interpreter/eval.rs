@@ -39,9 +39,59 @@ fn as_bool(value: Value) -> Result<bool, String> {
     }
 }
 
-// The environment: remembers variable values by name. Values can be
-// integers or booleans, so this maps names to `Value`.
-pub type Env = HashMap<String, Value>;
+// The environment: a STACK of scopes. Each block (an if/while body) pushes a
+// new scope; `let` defines in the innermost one, so a variable declared in a
+// block vanishes when the block ends. Lookup and assignment search from the
+// innermost scope outward.
+pub struct Env {
+    scopes: Vec<HashMap<String, Value>>,
+}
+
+impl Env {
+    pub fn new() -> Env {
+        Env {
+            scopes: vec![HashMap::new()], // one global scope to start
+        }
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    // `let`: define in the innermost scope (shadows an outer variable with
+    // the same name, but only inside this scope).
+    fn define(&mut self, name: &str, value: Value) {
+        self.scopes
+            .last_mut()
+            .expect("there is always at least one scope")
+            .insert(name.to_string(), value);
+    }
+
+    // Look up a variable, innermost scope first.
+    fn get(&self, name: &str) -> Option<Value> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(v) = scope.get(name) {
+                return Some(v.clone());
+            }
+        }
+        None
+    }
+
+    // `=`: update an existing variable wherever it lives; error if nowhere.
+    fn assign(&mut self, name: &str, value: Value) -> Result<(), String> {
+        for scope in self.scopes.iter_mut().rev() {
+            if scope.contains_key(name) {
+                scope.insert(name.to_string(), value);
+                return Ok(());
+            }
+        }
+        Err(format!("cannot assign to undefined variable: {}", name))
+    }
+}
 
 // Run a whole program, threading one environment through all statements.
 // Returns the value of the last statement if it was an expression.
@@ -77,23 +127,34 @@ fn exec_block(
     Ok(last_value)
 }
 
+// Run a block in its OWN fresh scope: variables declared with `let` inside
+// vanish when the block ends. We pop the scope whether or not a statement
+// errored, so an error can't leave a dangling scope behind.
+fn exec_scoped_block(
+    statements: &[Stmt],
+    env: &mut Env,
+    printed: &mut Vec<String>,
+) -> Result<Option<Value>, String> {
+    env.push_scope();
+    let result = exec_block(statements, env, printed);
+    env.pop_scope();
+    result
+}
+
 // Execute one statement.
 fn exec(stmt: &Stmt, env: &mut Env, printed: &mut Vec<String>) -> Result<Option<Value>, String> {
     match stmt {
         // `let` DECLARES: always insert (create or overwrite).
         Stmt::Let { name, value } => {
             let v = eval(value, env)?;
-            env.insert(name.clone(), v);
+            env.define(name, v);
             Ok(None)
         }
 
         // `=` REASSIGNS: only allowed if the variable already exists.
         Stmt::Assign { name, value } => {
-            if !env.contains_key(name) {
-                return Err(format!("cannot assign to undefined variable: {}", name));
-            }
             let v = eval(value, env)?;
-            env.insert(name.clone(), v);
+            env.assign(name, v)?;
             Ok(None)
         }
 
@@ -105,9 +166,9 @@ fn exec(stmt: &Stmt, env: &mut Env, printed: &mut Vec<String>) -> Result<Option<
             else_block,
         } => {
             if as_bool(eval(condition, env)?)? {
-                exec_block(then_block, env, printed)?;
+                exec_scoped_block(then_block, env, printed)?;
             } else if let Some(else_statements) = else_block {
-                exec_block(else_statements, env, printed)?;
+                exec_scoped_block(else_statements, env, printed)?;
             }
             Ok(None)
         }
@@ -115,7 +176,7 @@ fn exec(stmt: &Stmt, env: &mut Env, printed: &mut Vec<String>) -> Result<Option<
         // while: re-check the condition each pass; run the body while true.
         Stmt::While { condition, body } => {
             while as_bool(eval(condition, env)?)? {
-                exec_block(body, env, printed)?;
+                exec_scoped_block(body, env, printed)?;
             }
             Ok(None)
         }
@@ -146,7 +207,6 @@ pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
 
         Expr::Identifier(name) => env
             .get(name)
-            .cloned()
             .ok_or_else(|| format!("undefined variable: {}", name)),
 
         Expr::Unary { op, operand } => {
@@ -413,9 +473,26 @@ mod tests {
     }
 
     #[test]
-    fn flat_scope_variable_persists_after_block() {
-        // Flat scope (for now): a variable set inside a block is visible after.
+    fn assignment_in_block_updates_outer_variable() {
+        // `=` reaches outward to the existing variable, so this persists.
         assert_eq!(eval_int("let r = 0\nif true { r = 9 }\nr").unwrap(), 9);
+    }
+
+    #[test]
+    fn let_in_block_does_not_leak() {
+        // A `let` inside a block is block-local; it is gone afterwards.
+        assert!(run_str("if true { let y = 2 }\ny").is_err());
+    }
+
+    #[test]
+    fn inner_let_shadows_outer_without_changing_it() {
+        // Inner `let x` shadows the outer x only inside the block.
+        assert_eq!(eval_int("let x = 1\nif true { let x = 99 }\nx").unwrap(), 1);
+    }
+
+    #[test]
+    fn let_in_loop_body_does_not_leak() {
+        assert!(run_str("let i = 0\nwhile i < 1 { let t = 5\ni = i + 1 }\nt").is_err());
     }
 
     #[test]
