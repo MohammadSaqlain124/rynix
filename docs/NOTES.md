@@ -1294,3 +1294,62 @@ any). `print` is a statement, so it produces no value of its own.
 Rynix branches, loops, and prints. A loop can show each step:
 `let i = 1; while i <= 3 { print i * i; i = i + 1 }` -> 1, 4, 9.
 112 passing tests.
+
+---
+
+## 22. Block scoping
+
+Earlier, `if`/`while` blocks used FLAT scope: one shared map, so a `let`
+inside a block leaked out. Block scoping fixes that by making the
+environment a STACK of scopes.
+
+### The scope stack
+
+    pub struct Env {
+        scopes: Vec<HashMap<String, Value>>,
+    }
+
+- Entering a block pushes a new empty scope; leaving pops it.
+- `let x = 5` (define) writes to the INNERMOST scope only. When the block
+  ends and its scope is popped, that x is gone.
+- Looking up `x` (get) searches innermost -> outermost, so an inner x
+  SHADOWS an outer one.
+- `x = 10` (assign) also searches outward and updates x WHERE IT ALREADY
+  LIVES; error if it lives nowhere.
+
+Key distinction: `let` creates in the current scope (local); `=` finds and
+updates an existing variable (can reach outward). So inner blocks can use
+and modify outer state without polluting it:
+
+    let x = 1
+    if true {
+        let y = 2     ~ local; gone after the block ~
+        x = 99        ~ reaches out; changes the outer x ~
+    }
+    x   ~ 99 ~
+    y   ~ error: undefined ~
+
+### Popping the scope even on error
+
+    fn exec_scoped_block(statements, env, printed) -> Result<...> {
+        env.push_scope();
+        let result = exec_block(statements, env, printed);
+        env.pop_scope();
+        result
+    }
+
+Note it captures the result, pops, THEN returns — rather than using `?`,
+which would exit early and leak a dangling scope whenever a statement
+inside errored. The `if`/`while` bodies call this; the top-level program
+runs directly in the one global scope. A `while` body gets a FRESH scope
+each iteration, so loop-body locals reset every pass.
+
+### Files
+- src/interpreter/eval.rs — Env became a scope stack (define/get/assign +
+  push/pop); exec_scoped_block; if/while bodies now scoped.
+
+### Status
+Variables are block-scoped: `let` inside a block is local and shadows; `=`
+reaches outward. 115 passing tests. This is also the exact machinery
+functions will use — a call runs the body in a fresh scope with the
+parameters pre-defined.
