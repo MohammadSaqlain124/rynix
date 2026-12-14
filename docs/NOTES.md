@@ -1150,3 +1150,147 @@ Rynix computes booleans from integer comparisons. `10 > 3` -> true;
 `1 + 2 < 3` -> false; `true < 5` and `1 < 2 < 3` are clean type errors.
 82 passing tests. Next: either a `print` statement, or `if`/`while` control
 flow now that conditions (booleans) exist.
+
+---
+
+## 19. Control flow: if / else
+
+Until now, EVERY statement ran, top to bottom, always. Control flow breaks
+that: a block of statements runs only if a condition holds.
+
+### The new idea: a block
+
+A block is a group of statements treated as one unit, written `{ ... }`.
+So far the only "block" was the whole program; now blocks nest inside
+statements. The then-branch and else-branch of an `if` are each a block.
+In the AST:
+
+    If {
+        condition: Expr,
+        then_block: Vec<Stmt>,
+        else_block: Option<Vec<Stmt>>,
+    }
+
+### The condition must be a boolean (B1 + B2 pay off)
+
+`if x < 10 { ... }` works because `x < 10` produces a Bool. And strict
+typing means `if 5 { ... }` is a clean TYPE ERROR — the condition isn't a
+boolean. A new helper enforces it:
+
+    fn as_bool(value: Value) -> Result<bool, String> {
+        match value {
+            Value::Bool(b) => Ok(b),
+            Value::Int(_) => Err("expected a boolean, found a number".to_string()),
+        }
+    }
+
+This is exactly why booleans and comparisons were built FIRST.
+
+### `else if` is just a nested if
+
+The grammar: `if expr block ("else" (if | block))?`. When the parser sees
+`else` followed by `if`, it parses another whole if-statement as the else
+branch. So `else if y { }` needs no new machinery — it falls out of the
+recursion. `if` itself is a STATEMENT (it does something; it has no value).
+
+### Flat scope (for now)
+
+Running a block = running its statements in the CALLER's environment. We
+refactored this into one shared `exec_block`, and `run` now just calls it
+on the whole program. Because a block shares the environment, a variable
+set inside an `if` stays visible afterwards — "flat scope". Proper block
+scope (a variable vanishing when its block ends) is a deliberate later
+step; it needs the environment to become nested.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs — `{` and `}` tokens.
+- src/parser/ast.rs — the If statement node.
+- src/parser/parser.rs — parse_if_statement + parse_block (else-if too).
+- src/interpreter/eval.rs — as_bool; exec_block; the If execution rule.
+
+---
+
+## 20. Control flow: while loops
+
+`while` reuses everything `if` just built — the same boolean condition and
+the same block. The only difference: run the block REPEATEDLY while the
+condition stays true, instead of once.
+
+The whole evaluator addition:
+
+    Stmt::While { condition, body } => {
+        while as_bool(eval(condition, env)?)? {
+            exec_block(body, env)?;
+        }
+        Ok(None)
+    }
+
+The condition is RE-EVALUATED every pass (that's what makes it a loop). It
+is strict (`while 1 { }` is a type error). And because the body runs in the
+shared environment, a counter you mutate inside (`i = i + 1`) is what
+eventually makes the condition false and ends the loop — forget it and you
+get an infinite loop.
+
+The lexer needed NO change: `while` was already a reserved keyword from the
+start.
+
+### Milestone: Turing-complete
+
+With conditionals + loops + mutable state, Rynix can in principle compute
+anything any language can. Everything from here (print, functions, data
+types) is about expressiveness and ergonomics, not fundamental capability.
+
+### Files
+- src/parser/ast.rs — the While node.
+- src/parser/parser.rs — parse_while_statement.
+- src/interpreter/eval.rs — the While execution rule.
+
+---
+
+## 21. print — output
+
+Until print, a loop did its work INVISIBLY (you only saw the final value).
+`print` lets you watch it. `print` is a new keyword; `print <expression>`
+is the statement (so both `print x` and `print(x)` work, the latter being
+print of a parenthesized expression). The cost: `print` can no longer be a
+variable name.
+
+### Design choice: collect output, don't println! directly
+
+The lazy way is to call Rust's `println!` inside the evaluator. We DON'T.
+Instead the evaluator collects printed lines into a buffer that `run`
+returns:
+
+    pub struct Output {
+        pub printed: Vec<String>,
+        pub value: Option<Value>,
+    }
+
+The Print rule just records text:
+
+    Stmt::Print(expr) => {
+        let v = eval(expr, env)?;
+        printed.push(format!("{}", v));
+        Ok(None)
+    }
+
+Two reasons this is worth the small extra plumbing:
+1. It makes output TESTABLE — a test can assert a program prints `1\n2\n3`.
+2. It separates COMPUTING from WHERE OUTPUT GOES. The same program could
+   later print to a file, a REPL, or a web page without touching the
+   evaluator. Output as returned DATA, not a hard-wired side effect.
+
+`main` walks `out.printed` and prints each line, then the final value (if
+any). `print` is a statement, so it produces no value of its own.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs — the `print` keyword.
+- src/parser/ast.rs — the Print node.
+- src/parser/parser.rs — parse_print_statement.
+- src/interpreter/eval.rs — the Output struct; printed buffer threaded
+  through exec/exec_block; the Print rule.
+
+### Status
+Rynix branches, loops, and prints. A loop can show each step:
+`let i = 1; while i <= 3 { print i * i; i = i + 1 }` -> 1, 4, 9.
+112 passing tests.
