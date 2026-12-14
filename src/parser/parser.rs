@@ -79,6 +79,14 @@ impl Parser {
             return self.parse_print_statement();
         }
 
+        if self.peek().kind == TokenKind::Fn {
+            return self.parse_function();
+        }
+
+        if self.peek().kind == TokenKind::Return {
+            return self.parse_return();
+        }
+
         // Lookahead: an identifier followed by "=" is an assignment.
         if let TokenKind::Identifier(_) = self.peek().kind {
             if self.peek_next().kind == TokenKind::Equals {
@@ -181,6 +189,63 @@ impl Parser {
         self.advance(); // consume "print"
         let value = self.parse_expression()?;
         Ok(Stmt::Print(value))
+    }
+
+    // function -> "fn" IDENTIFIER "(" (IDENT ("," IDENT)*)? ")" block
+    fn parse_function(&mut self) -> Result<Stmt, String> {
+        self.advance(); // consume "fn"
+        let name = match self.advance().kind {
+            TokenKind::Identifier(name) => name,
+            other => {
+                return Err(format!("expected a function name after 'fn', found {:?}", other));
+            }
+        };
+        self.expect(TokenKind::LeftParen)?;
+        let mut params = Vec::new();
+        if self.peek().kind != TokenKind::RightParen {
+            loop {
+                match self.advance().kind {
+                    TokenKind::Identifier(p) => params.push(p),
+                    other => {
+                        return Err(format!("expected a parameter name, found {:?}", other));
+                    }
+                }
+                if self.peek().kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(TokenKind::RightParen)?;
+        let body = self.parse_block()?;
+        Ok(Stmt::Function { name, params, body })
+    }
+
+    // return -> "return" expression
+    fn parse_return(&mut self) -> Result<Stmt, String> {
+        self.advance(); // consume "return"
+        let value = self.parse_expression()?;
+        Ok(Stmt::Return(value))
+    }
+
+    // call -> IDENTIFIER "(" (expression ("," expression)*)? ")"
+    // The identifier has already been consumed by the caller.
+    fn parse_call(&mut self, name: String) -> Result<Expr, String> {
+        self.advance(); // consume "("
+        let mut args = Vec::new();
+        if self.peek().kind != TokenKind::RightParen {
+            loop {
+                args.push(self.parse_expression()?);
+                if self.peek().kind == TokenKind::Comma {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+        self.expect(TokenKind::RightParen)?;
+        Ok(Expr::Call { name, args })
     }
 
     // expression -> comparison  (the entry point is the loosest level)
@@ -293,7 +358,12 @@ impl Parser {
             }
             TokenKind::Identifier(name) => {
                 self.advance();
-                Ok(Expr::Identifier(name))
+                // An identifier followed by "(" is a function call.
+                if self.peek().kind == TokenKind::LeftParen {
+                    self.parse_call(name)
+                } else {
+                    Ok(Expr::Identifier(name))
+                }
             }
             TokenKind::LeftParen => {
                 self.advance();
@@ -640,6 +710,53 @@ mod tests {
     fn print_with_parentheses_parses() {
         let stmt = parse_one("print(42)");
         assert!(matches!(stmt, Stmt::Print(_)));
+    }
+    #[test]
+    fn function_definition_parses() {
+        let stmt = parse_one("fn add(a, b) { return a + b }");
+        match stmt {
+            Stmt::Function { name, params, .. } => {
+                assert_eq!(name, "add");
+                assert_eq!(params, vec!["a".to_string(), "b".to_string()]);
+            }
+            _ => panic!("expected a function"),
+        }
+    }
+
+    #[test]
+    fn function_with_no_params_parses() {
+        let stmt = parse_one("fn ping() { return 1 }");
+        match stmt {
+            Stmt::Function { params, .. } => assert!(params.is_empty()),
+            _ => panic!("expected a function"),
+        }
+    }
+
+    #[test]
+    fn call_parses_as_expression() {
+        let stmt = parse_one("add(2, 3)");
+        match stmt {
+            Stmt::Expression(Expr::Call { name, args }) => {
+                assert_eq!(name, "add");
+                assert_eq!(args.len(), 2);
+            }
+            _ => panic!("expected a call expression"),
+        }
+    }
+
+    #[test]
+    fn call_with_no_args_parses() {
+        let stmt = parse_one("ping()");
+        match stmt {
+            Stmt::Expression(Expr::Call { args, .. }) => assert!(args.is_empty()),
+            _ => panic!("expected a call expression"),
+        }
+    }
+
+    #[test]
+    fn return_statement_parses() {
+        let stmt = parse_one("return 42");
+        assert!(matches!(stmt, Stmt::Return(_)));
     }
 }
 
