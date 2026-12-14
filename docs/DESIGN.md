@@ -187,3 +187,8 @@ becomes a permanent regression test.
   scoping deferred). `print` is a keyword; output is collected into a buffer
   that `run` returns, rather than printed directly, so it is testable and
   redirectable. Rynix is now Turing-complete.
+- 2026-12-14 — Block scoping: the environment is a stack of scopes. `let`
+  defines in the innermost scope (block-local; shadows an outer name), `=`
+  updates an existing variable in any enclosing scope, and each block
+  (if/while body) pushes and pops its own scope. Replaces the earlier flat
+  scope.
