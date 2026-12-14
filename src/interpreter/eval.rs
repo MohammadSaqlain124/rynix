@@ -39,18 +39,30 @@ fn as_bool(value: Value) -> Result<bool, String> {
     }
 }
 
-// The environment: a STACK of scopes. Each block (an if/while body) pushes a
-// new scope; `let` defines in the innermost one, so a variable declared in a
-// block vanishes when the block ends. Lookup and assignment search from the
-// innermost scope outward.
+// A function definition: its parameter names and body. Stored in a registry
+// and cloned when called (bodies are small; cloning avoids borrow-checker
+// gymnastics with lifetimes).
+#[derive(Clone)]
+struct FuncDef {
+    params: Vec<String>,
+    body: Vec<Stmt>,
+}
+
+// The interpreter state: a STACK of scopes for variables, a registry of named
+// functions, and the collected output. Blocks push/pop a scope; `let` defines
+// in the innermost one. Lookup and assignment search innermost -> outermost.
 pub struct Env {
     scopes: Vec<HashMap<String, Value>>,
+    functions: HashMap<String, FuncDef>,
+    output: Vec<String>,
 }
 
 impl Env {
     pub fn new() -> Env {
         Env {
             scopes: vec![HashMap::new()], // one global scope to start
+            functions: HashMap::new(),
+            output: Vec::new(),
         }
     }
 
@@ -91,10 +103,43 @@ impl Env {
         }
         Err(format!("cannot assign to undefined variable: {}", name))
     }
+
+    fn define_function(&mut self, name: &str, def: FuncDef) {
+        self.functions.insert(name.to_string(), def);
+    }
+
+    fn get_function(&self, name: &str) -> Option<FuncDef> {
+        self.functions.get(name).cloned()
+    }
+
+    // Enter a function call. A function sees only the GLOBAL scope plus its
+    // own parameters, never the caller's locals. So we set aside the caller's
+    // local scopes (keeping the global scope at index 0) and push a fresh
+    // scope for the parameters. The caller's scopes are returned for later.
+    fn enter_call(&mut self) -> Vec<HashMap<String, Value>> {
+        let caller_locals = self.scopes.split_off(1); // keep scopes[0] (global)
+        self.scopes.push(HashMap::new()); // parameter scope
+        caller_locals
+    }
+
+    fn leave_call(&mut self, caller_locals: Vec<HashMap<String, Value>>) {
+        self.scopes.truncate(1); // drop the parameter scope (and any stragglers)
+        self.scopes.extend(caller_locals); // restore the caller's locals
+    }
+
+    fn print(&mut self, line: String) {
+        self.output.push(line);
+    }
 }
 
-// Run a whole program, threading one environment through all statements.
-// Returns the value of the last statement if it was an expression.
+// Control-flow signal from running a statement: either it falls through
+// normally (optionally producing an expression value) or a `return` fired,
+// which must unwind out of any enclosing blocks/loops up to the call.
+enum Flow {
+    Normal(Option<Value>),
+    Return(Value),
+}
+
 // What running a program produces: the lines it printed, plus the value of
 // its last expression statement (if any). Collecting output rather than
 // printing directly keeps evaluation testable and lets output be redirected.
@@ -106,97 +151,131 @@ pub struct Output {
 
 pub fn run(program: &Program) -> Result<Output, String> {
     let mut env = Env::new();
-    let mut printed = Vec::new();
-    let value = exec_block(program, &mut env, &mut printed)?;
-    Ok(Output { printed, value })
+
+    // Hoist: register every top-level function first, so a call may appear
+    // before the definition and recursion / mutual recursion just work.
+    for stmt in program {
+        if let Stmt::Function { name, params, body } = stmt {
+            env.define_function(
+                name,
+                FuncDef {
+                    params: params.clone(),
+                    body: body.clone(),
+                },
+            );
+        }
+    }
+
+    let flow = exec_block(program, &mut env)?;
+    let value = match flow {
+        Flow::Normal(v) => v,
+        Flow::Return(v) => Some(v),
+    };
+    Ok(Output {
+        printed: env.output,
+        value,
+    })
 }
 
-// Execute a list of statements in order, returning the value of the last
-// one (if it was an expression). Used for the whole program and for the
-// body of an `if` block. Flat scope for now: a block shares the caller's
-// environment, so variables set inside it stay visible afterwards.
-fn exec_block(
-    statements: &[Stmt],
-    env: &mut Env,
-    printed: &mut Vec<String>,
-) -> Result<Option<Value>, String> {
+// Execute a list of statements. If one triggers a `return`, stop and
+// propagate it; otherwise return the value of the last expression statement.
+fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
     let mut last_value = None;
     for stmt in statements {
-        last_value = exec(stmt, env, printed)?;
+        match exec(stmt, env)? {
+            Flow::Return(v) => return Ok(Flow::Return(v)),
+            Flow::Normal(v) => last_value = v,
+        }
     }
-    Ok(last_value)
+    Ok(Flow::Normal(last_value))
 }
 
-// Run a block in its OWN fresh scope: variables declared with `let` inside
-// vanish when the block ends. We pop the scope whether or not a statement
-// errored, so an error can't leave a dangling scope behind.
-fn exec_scoped_block(
-    statements: &[Stmt],
-    env: &mut Env,
-    printed: &mut Vec<String>,
-) -> Result<Option<Value>, String> {
+// Run a block in its own fresh scope, popping it even on error or return.
+fn exec_scoped_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
     env.push_scope();
-    let result = exec_block(statements, env, printed);
+    let result = exec_block(statements, env);
     env.pop_scope();
     result
 }
 
-// Execute one statement.
-fn exec(stmt: &Stmt, env: &mut Env, printed: &mut Vec<String>) -> Result<Option<Value>, String> {
+fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
     match stmt {
-        // `let` DECLARES: always insert (create or overwrite).
         Stmt::Let { name, value } => {
             let v = eval(value, env)?;
             env.define(name, v);
-            Ok(None)
+            Ok(Flow::Normal(None))
         }
 
-        // `=` REASSIGNS: only allowed if the variable already exists.
         Stmt::Assign { name, value } => {
             let v = eval(value, env)?;
             env.assign(name, v)?;
-            Ok(None)
+            Ok(Flow::Normal(None))
         }
 
-        // if: run the chosen block. The condition must be a boolean.
-        // An `if` is a statement, so it produces no value of its own.
         Stmt::If {
             condition,
             then_block,
             else_block,
         } => {
-            if as_bool(eval(condition, env)?)? {
-                exec_scoped_block(then_block, env, printed)?;
+            let flow = if as_bool(eval(condition, env)?)? {
+                exec_scoped_block(then_block, env)?
             } else if let Some(else_statements) = else_block {
-                exec_scoped_block(else_statements, env, printed)?;
+                exec_scoped_block(else_statements, env)?
+            } else {
+                Flow::Normal(None)
+            };
+            // A `return` inside the branch must escape; otherwise no value.
+            match flow {
+                Flow::Return(v) => Ok(Flow::Return(v)),
+                Flow::Normal(_) => Ok(Flow::Normal(None)),
             }
-            Ok(None)
         }
 
-        // while: re-check the condition each pass; run the body while true.
         Stmt::While { condition, body } => {
             while as_bool(eval(condition, env)?)? {
-                exec_scoped_block(body, env, printed)?;
+                match exec_scoped_block(body, env)? {
+                    Flow::Return(v) => return Ok(Flow::Return(v)),
+                    Flow::Normal(_) => {}
+                }
             }
-            Ok(None)
+            Ok(Flow::Normal(None))
         }
 
-        // print: evaluate the expression and record its text as output.
         Stmt::Print(expr) => {
             let v = eval(expr, env)?;
-            printed.push(format!("{}", v));
-            Ok(None)
+            env.print(format!("{}", v));
+            Ok(Flow::Normal(None))
+        }
+
+        // Functions are hoisted in `run`; defining here too lets a definition
+        // reached at runtime work (and harmlessly re-registers a hoisted one).
+        Stmt::Function { name, params, body } => {
+            env.define_function(
+                name,
+                FuncDef {
+                    params: params.clone(),
+                    body: body.clone(),
+                },
+            );
+            Ok(Flow::Normal(None))
+        }
+
+        // return: stop and carry this value up to the enclosing call.
+        Stmt::Return(expr) => {
+            let v = eval(expr, env)?;
+            Ok(Flow::Return(v))
         }
 
         Stmt::Expression(expr) => {
             let v = eval(expr, env)?;
-            Ok(Some(v))
+            Ok(Flow::Normal(Some(v)))
         }
     }
 }
 
-// Evaluate an expression to a value, using the environment for lookups.
-pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
+// Evaluate an expression to a value. Takes &mut Env because a function call
+// needs to push a scope and may print.
+pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
     match expr {
         Expr::Number(text) => text
             .parse::<i64>()
@@ -212,14 +291,11 @@ pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
         Expr::Unary { op, operand } => {
             let value = eval(operand, env)?;
             match op {
-                // Negation needs a number; -true is a type error.
                 UnaryOp::Negate => Ok(Value::Int(-as_int(value)?)),
             }
         }
 
         Expr::Binary { left, op, right } => {
-            // Both sides must be numbers (strict: no boolean arithmetic or
-            // comparison). Arithmetic produces an Int; comparison a Bool.
             let l = as_int(eval(left, env)?)?;
             let r = as_int(eval(right, env)?)?;
             match op {
@@ -239,6 +315,37 @@ pub fn eval(expr: &Expr, env: &Env) -> Result<Value, String> {
                 BinaryOp::GreaterEqual => Ok(Value::Bool(l >= r)),
                 BinaryOp::Equal => Ok(Value::Bool(l == r)),
                 BinaryOp::NotEqual => Ok(Value::Bool(l != r)),
+            }
+        }
+
+        // A function call: evaluate the arguments in the CALLER's scope, then
+        // run the body in a fresh scope with the parameters bound. A `return`
+        // gives the call's value; falling off the end yields 0.
+        Expr::Call { name, args } => {
+            let func = env
+                .get_function(name)
+                .ok_or_else(|| format!("undefined function: {}", name))?;
+            if args.len() != func.params.len() {
+                return Err(format!(
+                    "function '{}' expects {} argument(s), got {}",
+                    name,
+                    func.params.len(),
+                    args.len()
+                ));
+            }
+            let mut arg_values = Vec::new();
+            for a in args {
+                arg_values.push(eval(a, env)?);
+            }
+            let saved = env.enter_call();
+            for (param, value) in func.params.iter().zip(arg_values) {
+                env.define(param, value);
+            }
+            let outcome = exec_block(&func.body, env);
+            env.leave_call(saved);
+            match outcome? {
+                Flow::Return(v) => Ok(v),
+                Flow::Normal(_) => Ok(Value::Int(0)),
             }
         }
     }
@@ -555,6 +662,65 @@ mod tests {
     #[test]
     fn print_undefined_variable_errors() {
         assert!(run_str("print x").is_err());
+    }
+    // --- functions ---
+
+    #[test]
+    fn function_returns_a_value() {
+        assert_eq!(eval_int("fn add(a, b) { return a + b }\nadd(2, 3)").unwrap(), 5);
+    }
+
+    #[test]
+    fn function_with_no_params() {
+        assert_eq!(eval_int("fn answer() { return 42 }\nanswer()").unwrap(), 42);
+    }
+
+    #[test]
+    fn function_without_return_yields_zero() {
+        assert_eq!(eval_int("fn noop() { let x = 1 }\nnoop()").unwrap(), 0);
+    }
+
+    #[test]
+    fn recursion_factorial() {
+        let src = "fn fact(n) { if n <= 1 { return 1 }\nreturn n * fact(n - 1) }\nfact(5)";
+        assert_eq!(eval_int(src).unwrap(), 120);
+    }
+
+    #[test]
+    fn call_before_definition_works_via_hoisting() {
+        assert_eq!(eval_int("let r = sq(4)\nfn sq(n) { return n * n }\nr").unwrap(), 16);
+    }
+
+    #[test]
+    fn function_does_not_see_caller_locals() {
+        // x is local to the if-block; the function must NOT see it.
+        assert!(run_str("fn f() { return x }\nif true { let x = 5\nf() }").is_err());
+    }
+
+    #[test]
+    fn function_does_see_globals() {
+        assert_eq!(eval_int("let g = 7\nfn getg() { return g }\ngetg()").unwrap(), 7);
+    }
+
+    #[test]
+    fn wrong_argument_count_errors() {
+        assert!(run_str("fn add(a, b) { return a + b }\nadd(1)").is_err());
+    }
+
+    #[test]
+    fn undefined_function_errors() {
+        assert!(run_str("nope(1)").is_err());
+    }
+
+    #[test]
+    fn return_from_inside_a_loop() {
+        let src = "fn firstBig(limit) { let i = 1\nwhile i <= 100 { if i > limit { return i }\ni = i + 1 }\nreturn 0 }\nfirstBig(5)";
+        assert_eq!(eval_int(src).unwrap(), 6);
+    }
+
+    #[test]
+    fn a_function_can_print() {
+        assert_eq!(output_of("fn show(n) { print n * 10\nreturn 0 }\nshow(3)"), "30");
     }
 }
 
