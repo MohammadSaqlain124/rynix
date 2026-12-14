@@ -29,6 +29,12 @@ pub enum Expr {
         op: BinaryOp,
         right: Box<Expr>,
     },
+
+    // A function call: name(args). Produces a value, so it is an expression.
+    Call {
+        name: String,
+        args: Vec<Expr>,
+    },
 }
 
 // A statement performs an action. A program is a sequence of these.
@@ -59,6 +65,16 @@ pub enum Stmt {
 
     // print expression — evaluate it and send its text to output.
     Print(Expr),
+
+    // fn name(params) { body } — define a named function.
+    Function {
+        name: String,
+        params: Vec<String>,
+        body: Vec<Stmt>,
+    },
+
+    // return expression — exit the current function with a value.
+    Return(Expr),
 
     // A bare expression on its own, e.g. `y * 10`.
     Expression(Expr),
