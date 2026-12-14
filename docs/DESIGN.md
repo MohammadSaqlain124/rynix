@@ -181,3 +181,9 @@ becomes a permanent regression test.
   grammar level above arithmetic). `==`/`!=` compare integers only for now
   (boolean equality deferred). Strict typing makes `true < 5` and the
   chained `1 < 2 < 3` type errors.
+- 2026-12-11 — Control flow and output. `if`/`else`/`else if` and `while`
+  use `{ }` blocks with no parens around the condition; `if` is a statement;
+  conditions must be booleans (strict). Blocks use flat scope for now (block
+  scoping deferred). `print` is a keyword; output is collected into a buffer
+  that `run` returns, rather than printed directly, so it is testable and
+  redirectable. Rynix is now Turing-complete.
