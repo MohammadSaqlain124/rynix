@@ -1353,3 +1353,74 @@ Variables are block-scoped: `let` inside a block is local and shadows; `=`
 reaches outward. 115 passing tests. This is also the exact machinery
 functions will use — a call runs the body in a fresh scope with the
 parameters pre-defined.
+
+---
+
+## 23. Functions
+
+Functions are the big expressiveness leap: named, reusable code with
+parameters, a return value, and RECURSION. They reuse the scope stack from
+block scoping — a call runs the body in a fresh scope with the parameters
+pre-defined.
+
+    fn add(a, b) {
+        return a + b
+    }
+    print add(2, 3)    ~ 5 ~
+
+Three new AST pieces: a Function statement (definition), a Return statement,
+and a Call EXPRESSION (a call produces a value, so an identifier followed by
+`(` at the factor level is a call). One new token: the comma `,`.
+
+### The `return` signal (Flow)
+
+A `return` can sit deep inside nested ifs and loops but must jump straight
+out of the function. So running a statement now reports how control flows:
+
+    enum Flow {
+        Normal(Option<Value>),   // fell through; optional expression value
+        Return(Value),           // a return fired -> unwind
+    }
+
+exec_block stops and propagates the moment it sees Flow::Return; if/while
+pass it through; the CALL catches it and turns it into the call's value. A
+function that falls off the end without a return yields 0 (our chosen
+default — Rynix has no unit/null type).
+
+### Call scoping: globals + params, not caller locals
+
+A function must see the GLOBAL scope and its own parameters, NOT the caller's
+locals (that would be dynamic scoping, usually a bug). Since scopes are a
+stack, a call sets aside the caller's locals (keeping the global scope) and
+pushes a fresh parameter scope:
+
+    fn enter_call(&mut self) -> Vec<HashMap<String, Value>> {
+        let caller_locals = self.scopes.split_off(1); // keep scopes[0] = global
+        self.scopes.push(HashMap::new());             // parameter scope
+        caller_locals
+    }
+
+...and restores the caller's scopes afterward. This also makes RECURSION
+correct for free: each nested call saves and restores its own frame, so
+every fact(n) has its own n.
+
+### Hoisting + a registry
+
+Functions live in a registry (name -> definition) kept separate from
+variables. Before running, `run` scans the top level and registers every
+`fn`, so a call may appear before the definition and mutual recursion works.
+Functions are "named" (not first-class values you can pass around) — that is
+a later upgrade.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs — the comma token.
+- src/parser/ast.rs — Call expression; Function and Return statements.
+- src/parser/parser.rs — parse_function / parse_return / parse_call; a factor
+  identifier followed by `(` becomes a call.
+- src/interpreter/eval.rs — a FuncDef registry inside Env; the Flow signal;
+  enter_call / leave_call; hoisting in run; the Call rule.
+
+### Status
+Rynix has functions and recursion. `fn fact(n) { if n <= 1 { return 1 }
+return n * fact(n - 1) }` computes factorials. 131 passing tests. Rynix is
+now a complete little programming language.
