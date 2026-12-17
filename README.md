@@ -7,22 +7,22 @@ Rynix is designed to be a language you can write real algorithms in — up
 to DSA level — with best-in-class error messages and time/space
 complexity treated as a first-class concern.
 
-**Status:** early development (v0.6) — a working, Turing-complete
+**Status:** early development (v0.7) — a working, Turing-complete
 tree-walking interpreter: arithmetic, variables, mutation, booleans,
-comparisons, `if`/`else`, `while` loops, `print`, and block-scoped
-variables. Next: functions. See [`docs/DESIGN.md`](docs/DESIGN.md) for the
-language
-design and [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
+comparisons, `if`/`else`, `while` loops, `print`, block scoping, and
+**functions with recursion**. See [`docs/DESIGN.md`](docs/DESIGN.md) for the
+language design and [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
 ## Example
 
 ```
-let i = 1
-while i <= 3 {
-    print i * i
-    i = i + 1
+fn fact(n) {
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
 }
-~ prints 1, 4, 9 ~
+print fact(5)    ~ 120 ~
 ```
 
 ## Build & run
