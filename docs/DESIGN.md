@@ -192,3 +192,9 @@ becomes a permanent regression test.
   updates an existing variable in any enclosing scope, and each block
   (if/while body) pushes and pops its own scope. Replaces the earlier flat
   scope.
+- 2026-12-14 — Functions. Named functions (not first-class) in a registry,
+  hoisted so calls may precede definitions and recursion works. `fn name(params)
+  { body }`, calls `name(args)` as expressions, `return expr`. A function
+  falling off the end yields 0. `return` unwinds via a Flow control-flow
+  signal; calls use lexical scoping (globals + parameters, not the caller's
+  locals). New token: comma.
