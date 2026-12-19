@@ -198,3 +198,8 @@ becomes a permanent regression test.
   falling off the end yields 0. `return` unwinds via a Flow control-flow
   signal; calls use lexical scoping (globals + parameters, not the caller's
   locals). New token: comma.
+- 2026-12-19 — A command-line runner: `cargo run -- file.ryx` reads a `.ryx`
+  source file and runs it (output to stdout, errors to stderr with a non-zero
+  exit). The `.ryx` extension is a convention, not enforced — the runner reads
+  any path. Dropped the old last-value `Result:` echo; programs communicate
+  through `print`. Added an examples/ corpus.
