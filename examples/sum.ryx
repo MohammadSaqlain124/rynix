@@ -1,0 +1,9 @@
+~ Sum of 1..100 with a while loop ~
+
+let i = 1
+let total = 0
+while i <= 100 {
+    total = total + i
+    i = i + 1
+}
+print total
