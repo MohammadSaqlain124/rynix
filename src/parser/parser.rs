@@ -339,7 +339,7 @@ impl Parser {
         }
     }
 
-    // factor -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
+    // factor -> NUMBER | STRING | IDENTIFIER | "true" | "false" | "(" expression ")"
     fn parse_factor(&mut self) -> Result<Expr, String> {
         let token = self.peek().clone();
 
@@ -355,6 +355,10 @@ impl Parser {
             TokenKind::False => {
                 self.advance();
                 Ok(Expr::Bool(false))
+            }
+            TokenKind::Str(text) => {
+                self.advance();
+                Ok(Expr::Str(text))
             }
             TokenKind::Identifier(name) => {
                 self.advance();
@@ -372,7 +376,7 @@ impl Parser {
                 Ok(expr)
             }
             _ => Err(format!(
-                "expected a number, name, boolean, or '(', found {:?} at line {}, column {}",
+                "expected a number, string, name, boolean, or '(', found {:?} at line {}, column {}",
                 token.kind, token.line, token.column
             )),
         }
