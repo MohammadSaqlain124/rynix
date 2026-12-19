@@ -31,8 +31,15 @@
   params, not caller locals); no-return yields 0. 131 tests. Notes 23.
   Commits: one per file.
 
+### 2026-12-19 — .ryx file runner
+- main.rs became a CLI: reads a `.ryx` path and runs it (stdout for output,
+  stderr + non-zero exit for errors); dropped the old `Result:` echo. Added
+  examples/ (factorial.ryx, fib.ryx, sum.ryx). No interpreter changes; 131
+  tests unchanged. Commits: one per file.
+
 ## Snapshot
-- Current version: v0.7.0 — a complete little programming language:
+- Current version: v0.7.1 — a complete little programming language, run from
+  `.ryx` source files:
   arithmetic, variables, mutation, booleans, comparisons, if/else, while,
   print, block scoping, and functions with recursion. Turing-complete.
 - Milestone: functions done. Rynix can express real algorithms (recursion,
@@ -49,6 +56,9 @@
   `return expr`; recursion; hoisted (call-before-define works); a function
   sees globals + its params only; no-return yields 0.
 - Output: `print <expression>`, collected into a returned buffer.
+- Runs `.ryx` source files from the command line (`cargo run -- file.ryx`):
+  output to stdout, errors to stderr with a non-zero exit. examples/ corpus
+  (factorial.ryx, fib.ryx, sum.ryx).
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
 - 131 passing tests, no warnings. Repo pushed; one commit per file.
@@ -101,14 +111,14 @@
 - No first-class functions / closures (can't pass a function as a value).
 - Integers and booleans only (no strings, floats, arrays).
 - No boolean equality (`true == false`).
-- No way to run a `.ryx` file yet — the program is hardcoded in main.rs.
+- No modulo operator `%` yet (blocks FizzBuzz / primality demos).
 
 ## Next milestone (candidates, decide next session)
-- (a) Run `.ryx` files: a CLI that reads a source file from disk (makes the
-  language actually usable, and gives a nice demo corpus).
-- (b) Strings: a third value type, so `print "..."` works.
+- (a) Strings: a third value type, so `print "..."` works — lets example
+  programs print labels. Claude's lean.
+- (b) A modulo operator `%` (small; unlocks FizzBuzz, primality).
 - (c) First-class functions / closures.
 - (d) A REPL (read-eval-print loop).
 
 ## Next task
-- Decide a/b/c/d (Claude will lay out trade-offs), then build.
+- Decide, then build.
