@@ -10,8 +10,20 @@ complexity treated as a first-class concern.
 **Status:** early development (v0.7) — a working, Turing-complete
 tree-walking interpreter: arithmetic, variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping, and
-**functions with recursion**. See [`docs/DESIGN.md`](docs/DESIGN.md) for the
-language design and [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
+functions with recursion. Runs `.ryx` source files from the command line.
+See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
+[`docs/NOTES.md`](docs/NOTES.md) for the build journal.
+
+## Run a program
+
+Rynix runs `.ryx` source files:
+
+```bash
+cargo run -- examples/fib.ryx
+```
+
+See the [`examples/`](examples/) folder for starter programs
+(`factorial.ryx`, `fib.ryx`, `sum.ryx`).
 
 ## Example
 
@@ -23,12 +35,6 @@ fn fact(n) {
     return n * fact(n - 1)
 }
 print fact(5)    ~ 120 ~
-```
-
-## Build & run
-
-```bash
-cargo run
 ```
 
 ## Test
