@@ -1424,3 +1424,64 @@ a later upgrade.
 Rynix has functions and recursion. `fn fact(n) { if n <= 1 { return 1 }
 return n * fact(n - 1) }` computes factorials. 131 passing tests. Rynix is
 now a complete little programming language.
+
+---
+
+## 24. Running .ryx files (a real CLI)
+
+Until now, the program Rynix ran was HARDCODED in main.rs — to change it you
+edited Rust and recompiled. Now main.rs is a command-line runner: it takes a
+path to a `.ryx` file, reads it, and runs it through the same lexer, parser,
+and interpreter.
+
+    cargo run -- examples/fib.ryx
+
+(The `--` tells Cargo to pass `examples/fib.ryx` to OUR program, not to Cargo.)
+
+### What a file extension really is
+
+`.ryx` is not "official" or registered anywhere. A file extension is just a
+naming CONVENTION — the characters after the last dot. The runner reads the
+file's bytes and never looks at its name, so hello.ryx, hello.txt and
+hello.banana would all run identically. `.ryx` is "the Rynix extension" only
+because we say so (in the docs and our habits). Extensions matter for humans
+(recognising the file), editors (syntax highlighting) and the OS (double-click
+to open) — none of which the runner needs.
+
+### The runner, in main.rs
+
+- Read the args with `std::env::args()`. Expect exactly one (the file path);
+  otherwise print a usage line and exit non-zero.
+- Read the file with `std::fs::read_to_string(path)`; a read error exits cleanly.
+- Lex -> parse -> run; print whatever the program printed.
+
+### stdout vs stderr, and exit codes
+
+Program OUTPUT goes to stdout (`println!`); ERRORS go to stderr (`eprintln!`)
+and the process exits non-zero (`std::process::exit(1)`). This is the standard
+Unix convention — it lets you pipe a program's real output somewhere while
+still seeing errors, and it is how rustc / python / etc. behave. It makes
+Rynix feel like a real tool.
+
+### A semantic cleanup
+
+main.rs used to echo the last expression's value as `Result: ...` — a scaffold
+from before `print` existed. The file runner drops it: a script communicates
+ONLY through `print`. (The value is still in run()'s Output; the runner just
+ignores it. All 131 tests, which check run() directly, are unaffected.)
+
+### The examples corpus
+
+examples/factorial.ryx, examples/fib.ryx, examples/sum.ryx — real `.ryx`
+programs you can run and read, and a nice demo surface for the repo.
+
+### Files
+- src/main.rs — the CLI (env::args, fs::read_to_string, run_source).
+- examples/*.ryx — starter programs. No lexer/parser/eval changes.
+
+### Status
+Rynix runs `.ryx` files from the command line. It is no longer hardcoded — you
+write a program in a text editor and run it. 131 tests (interpreter unchanged).
+The runner itself is thin glue with no automated test; the examples are manual
+smoke tests. End-to-end testing of whole `.ryx` programs would need a small
+lib+bin crate split — a clean later improvement.
