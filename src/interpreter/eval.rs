@@ -8,6 +8,7 @@ use std::fmt;
 pub enum Value {
     Int(i64),
     Bool(bool),
+    Str(String),
 }
 
 // How a value prints to the user (e.g. the program's final result).
@@ -16,6 +17,7 @@ impl fmt::Display for Value {
         match self {
             Value::Int(n) => write!(f, "{}", n),
             Value::Bool(b) => write!(f, "{}", b),
+            Value::Str(s) => write!(f, "{}", s),
         }
     }
 }
@@ -27,6 +29,7 @@ fn as_int(value: Value) -> Result<i64, String> {
     match value {
         Value::Int(n) => Ok(n),
         Value::Bool(_) => Err("expected a number, found a boolean".to_string()),
+        Value::Str(_) => Err("expected a number, found a string".to_string()),
     }
 }
 
@@ -36,6 +39,32 @@ fn as_bool(value: Value) -> Result<bool, String> {
     match value {
         Value::Bool(b) => Ok(b),
         Value::Int(_) => Err("expected a boolean, found a number".to_string()),
+        Value::Str(_) => Err("expected a boolean, found a string".to_string()),
+    }
+}
+
+// A human-readable name for a value's type, used in operator error messages.
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Int(_) => "number",
+        Value::Bool(_) => "boolean",
+        Value::Str(_) => "string",
+    }
+}
+
+// The source symbol for a binary operator, for error messages.
+fn op_symbol(op: &BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Add => "+",
+        BinaryOp::Subtract => "-",
+        BinaryOp::Multiply => "*",
+        BinaryOp::Divide => "/",
+        BinaryOp::Less => "<",
+        BinaryOp::LessEqual => "<=",
+        BinaryOp::Greater => ">",
+        BinaryOp::GreaterEqual => ">=",
+        BinaryOp::Equal => "==",
+        BinaryOp::NotEqual => "!=",
     }
 }
 
@@ -284,6 +313,8 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
 
         Expr::Bool(b) => Ok(Value::Bool(*b)),
 
+        Expr::Str(s) => Ok(Value::Str(s.clone())),
+
         Expr::Identifier(name) => env
             .get(name)
             .ok_or_else(|| format!("undefined variable: {}", name)),
@@ -296,25 +327,55 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
         }
 
         Expr::Binary { left, op, right } => {
-            let l = as_int(eval(left, env)?)?;
-            let r = as_int(eval(right, env)?)?;
-            match op {
-                BinaryOp::Add => Ok(Value::Int(l + r)),
-                BinaryOp::Subtract => Ok(Value::Int(l - r)),
-                BinaryOp::Multiply => Ok(Value::Int(l * r)),
-                BinaryOp::Divide => {
-                    if r == 0 {
+            // Evaluate both sides to VALUES first (not forced to int), then
+            // dispatch on the operator TOGETHER WITH the operand types. That
+            // is what lets `+` mean "add numbers" or "join strings" depending
+            // on what it is given: the operator decides which types it takes.
+            let l = eval(left, env)?;
+            let r = eval(right, env)?;
+            match (op, l, r) {
+                // Arithmetic: numbers only.
+                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                (BinaryOp::Subtract, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),
+                (BinaryOp::Multiply, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a * b)),
+                (BinaryOp::Divide, Value::Int(a), Value::Int(b)) => {
+                    if b == 0 {
                         Err("division by zero".to_string())
                     } else {
-                        Ok(Value::Int(l / r))
+                        Ok(Value::Int(a / b))
                     }
                 }
-                BinaryOp::Less => Ok(Value::Bool(l < r)),
-                BinaryOp::LessEqual => Ok(Value::Bool(l <= r)),
-                BinaryOp::Greater => Ok(Value::Bool(l > r)),
-                BinaryOp::GreaterEqual => Ok(Value::Bool(l >= r)),
-                BinaryOp::Equal => Ok(Value::Bool(l == r)),
-                BinaryOp::NotEqual => Ok(Value::Bool(l != r)),
+
+                // String concatenation: + joins two strings.
+                (BinaryOp::Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(a + &b)),
+
+                // Ordering: numbers compared numerically.
+                (BinaryOp::Less, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a < b)),
+                (BinaryOp::LessEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a <= b)),
+                (BinaryOp::Greater, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a > b)),
+                (BinaryOp::GreaterEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a >= b)),
+
+                // Ordering: strings compared lexicographically (by char code),
+                // so "Apple" < "banana" because 'A' (65) comes before 'b' (98).
+                (BinaryOp::Less, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a < b)),
+                (BinaryOp::LessEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a <= b)),
+                (BinaryOp::Greater, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a > b)),
+                (BinaryOp::GreaterEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a >= b)),
+
+                // Equality: both sides must be the same type.
+                (BinaryOp::Equal, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Equal, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::NotEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::NotEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a != b)),
+
+                // Anything else is a type error: the operator was given
+                // operand types it does not support (e.g. string + number).
+                (bad_op, a, b) => Err(format!(
+                    "operator {} cannot be applied to {} and {}",
+                    op_symbol(bad_op),
+                    type_name(&a),
+                    type_name(&b)
+                )),
             }
         }
 
@@ -370,6 +431,7 @@ mod tests {
         match run_str(source)?.value.expect("expected a value") {
             Value::Int(n) => Ok(n),
             Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
+            Value::Str(s) => panic!("expected an integer, got string {:?}", s),
         }
     }
 
@@ -378,6 +440,7 @@ mod tests {
         match run_str(source).unwrap().value.expect("expected a value") {
             Value::Bool(b) => b,
             Value::Int(n) => panic!("expected a boolean, got integer {}", n),
+            Value::Str(s) => panic!("expected a boolean, got string {:?}", s),
         }
     }
 
@@ -721,6 +784,50 @@ mod tests {
     #[test]
     fn a_function_can_print() {
         assert_eq!(output_of("fn show(n) { print n * 10\nreturn 0 }\nshow(3)"), "30");
+    }
+
+    #[test]
+    fn string_literal_prints() {
+        assert_eq!(output_of("print \"hello\""), "hello");
+    }
+
+    #[test]
+    fn string_concatenation() {
+        assert_eq!(output_of("print \"foo\" + \"bar\""), "foobar");
+    }
+
+    #[test]
+    fn string_escapes_are_decoded() {
+        assert_eq!(output_of("print \"a\\tb\""), "a\tb");
+    }
+
+    #[test]
+    fn string_equality_and_inequality() {
+        assert!(eval_bool("\"a\" == \"a\""));
+        assert!(!eval_bool("\"a\" == \"b\""));
+        assert!(eval_bool("\"a\" != \"b\""));
+    }
+
+    #[test]
+    fn string_ordering_is_lexicographic() {
+        assert!(eval_bool("\"Apple\" < \"banana\""));
+        assert!(eval_bool("\"abc\" < \"abd\""));
+    }
+
+    #[test]
+    fn string_plus_number_is_a_type_error() {
+        assert!(run_str("\"x\" + 1").is_err());
+    }
+
+    #[test]
+    fn string_compared_to_number_is_a_type_error() {
+        assert!(run_str("\"x\" < 1").is_err());
+    }
+
+    #[test]
+    fn strings_flow_through_variables_and_functions() {
+        let out = output_of("fn greet(who) { return \"hi \" + who }\nlet name = \"sam\"\nprint greet(name)");
+        assert_eq!(out, "hi sam");
     }
 }
 
