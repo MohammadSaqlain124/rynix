@@ -52,6 +52,8 @@ impl Lexer {
                 self.advance();
             } else if c == '~' {
                 self.skip_comment()?;
+            } else if c == '"' {
+                tokens.push(self.read_string()?);
             } else if c.is_ascii_digit() {
                 tokens.push(self.read_number());
             } else if is_identifier_start(c) {
@@ -160,6 +162,63 @@ impl Lexer {
         }
 
         Token::new(TokenKind::Integer(text), line, column)
+    }
+
+    // Read a string literal: "..." with backslash escapes. The quotes are
+    // consumed but not stored, and escapes are resolved HERE so later phases
+    // see the real characters. A raw newline or end-of-input before the
+    // closing quote is an error (use \n for a newline inside a string).
+    fn read_string(&mut self) -> Result<Token, String> {
+        let line = self.line;
+        let column = self.column;
+        self.advance(); // consume the opening "
+
+        let mut text = String::new();
+        while let Some(c) = self.peek() {
+            match c {
+                '"' => {
+                    self.advance(); // consume the closing "
+                    return Ok(Token::new(TokenKind::Str(text), line, column));
+                }
+                '\n' => {
+                    return Err(format!(
+                        "unterminated string starting at line {}, column {}",
+                        line, column
+                    ));
+                }
+                '\\' => {
+                    self.advance(); // consume the backslash
+                    let escaped = self.advance().ok_or_else(|| {
+                        format!(
+                            "unterminated string starting at line {}, column {}",
+                            line, column
+                        )
+                    })?;
+                    let real = match escaped {
+                        'n' => '\n',
+                        't' => '\t',
+                        '"' => '"',
+                        '\\' => '\\',
+                        other => {
+                            return Err(format!(
+                                "unknown escape sequence '\\{}' at line {}, column {}",
+                                other, self.line, self.column
+                            ));
+                        }
+                    };
+                    text.push(real);
+                }
+                _ => {
+                    text.push(c);
+                    self.advance();
+                }
+            }
+        }
+
+        Err(format!(
+            "unterminated string starting at line {}, column {}",
+            line, column
+        ))
     }
 
     fn read_identifier_or_keyword(&mut self) -> Token {
