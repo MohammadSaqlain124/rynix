@@ -12,6 +12,9 @@ pub enum Expr {
     // A boolean literal: true or false.
     Bool(bool),
 
+    // A string literal's value (already decoded by the lexer).
+    Str(String),
+
     // Using a variable's value, e.g. the `x` in `x + 2`.
     Identifier(String),
 
