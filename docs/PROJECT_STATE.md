@@ -37,13 +37,23 @@
   examples/ (factorial.ryx, fib.ryx, sum.ryx). No interpreter changes; 131
   tests unchanged. Commits: one per file.
 
+### 2026-12-19 — strings (third value type)
+- Value::Str added. Double-quoted literals with `\n \t \" \\` escapes resolved
+  in the lexer; `+` concatenates; `== != < <= > >=` work on strings
+  (lexicographic). Mixed-type ops (string + number) are strict type errors.
+- Binary-op evaluation restructured: dispatch on (operator, operand types)
+  instead of coercing both operands to i64 first — the seed of operator
+  overloading. 139 tests (8 new). Notes 25. Commits: one per file.
+
 ## Snapshot
-- Current version: v0.7.1 — a complete little programming language, run from
+- Current version: v0.8.0 — a complete little programming language, run from
   `.ryx` source files:
   arithmetic, variables, mutation, booleans, comparisons, if/else, while,
-  print, block scoping, and functions with recursion. Turing-complete.
-- Milestone: functions done. Rynix can express real algorithms (recursion,
-  loops, conditionals, local state, output).
+  print, block scoping, functions with recursion, and strings.
+  Turing-complete.
+- Milestone: strings done — a third value type. Binary operators now dispatch
+  on operand types (the seed of operator overloading). `.ryx` programs can
+  print labels, not just numbers.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -59,9 +69,12 @@
 - Runs `.ryx` source files from the command line (`cargo run -- file.ryx`):
   output to stdout, errors to stderr with a non-zero exit. examples/ corpus
   (factorial.ryx, fib.ryx, sum.ryx).
+- Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
+  lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
+  operations (e.g. string + number) are strict type errors.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 131 passing tests, no warnings. Repo pushed; one commit per file.
+- 139 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -70,8 +83,8 @@
 - src/interpreter/ — eval.rs (Value, Output, Flow, FuncDef, Env with a scope
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
-- src/main.rs      — runs a program (recursive factorial demo)
-- docs/            — DESIGN.md, NOTES.md (0-23), PROJECT_STATE.md, README.md
+- src/main.rs      — CLI runner (reads and runs a `.ryx` file)
+- docs/            — DESIGN.md, NOTES.md (0-25), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -89,7 +102,7 @@
     additive   -> term (("+" | "-") term)*
     term       -> unary (("*" | "/") unary)*
     unary      -> "-" unary | factor
-    factor     -> NUMBER | IDENTIFIER | call | "true" | "false" | "(" expression ")"
+    factor     -> NUMBER | STRING | IDENTIFIER | call | "true" | "false" | "(" expression ")"
     call       -> IDENTIFIER "(" (expression ("," expression)*)? ")"
 
 ## Decisions locked
@@ -100,7 +113,11 @@
 - Comments: ~ ... ~ (multi-line; unterminated is an error).
 - Grammar layering encodes precedence; the evaluator is precedence-agnostic.
 - Mutability: `let` declares (block-local, shadows); `=` reassigns existing.
-- Booleans: distinct type; strict. `==`/`!=` on integers only.
+- Booleans: distinct type; strict. `bool == bool` is still a type error.
+- Strings: third value type; `+` concatenates; comparisons lexicographic;
+  escapes resolved in the lexer; mixed-type ops are strict type errors.
+- Binary operators dispatch on (operator, operand types) rather than coercing
+  both operands to int first.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -109,13 +126,14 @@
 
 ## Known limitations
 - No first-class functions / closures (can't pass a function as a value).
-- Integers and booleans only (no strings, floats, arrays).
+- Numbers, booleans, strings only (no floats, arrays).
+- No int<->string conversion yet (a `str()` builtin would pair with strict `+`).
 - No boolean equality (`true == false`).
 - No modulo operator `%` yet (blocks FizzBuzz / primality demos).
 
 ## Next milestone (candidates, decide next session)
-- (a) Strings: a third value type, so `print "..."` works — lets example
-  programs print labels. Claude's lean.
+- (a) A `str()` builtin (number -> string), so `print "n = " + str(n)` works —
+  pairs naturally with the strict `+` decision. Claude's lean.
 - (b) A modulo operator `%` (small; unlocks FizzBuzz, primality).
 - (c) First-class functions / closures.
 - (d) A REPL (read-eval-print loop).
