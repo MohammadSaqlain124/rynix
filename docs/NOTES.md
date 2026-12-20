@@ -1485,3 +1485,84 @@ write a program in a text editor and run it. 131 tests (interpreter unchanged).
 The runner itself is thin glue with no automated test; the examples are manual
 smoke tests. End-to-end testing of whole `.ryx` programs would need a small
 lib+bin crate split — a clean later improvement.
+
+---
+
+## 25. Strings (a third value type)
+
+Until now a Rynix value was a number or a boolean. Strings add a third type,
+and that one addition forces the most interesting change we have made to the
+evaluator so far.
+
+### The problem strings expose
+
+The binary-operator evaluator used to COERCE both operands to i64 before it
+even looked at the operator:
+
+    let l = as_int(eval(left)?)?;   // both sides forced to a number FIRST
+    let r = as_int(eval(right)?)?;
+    match op { BinaryOp::Add => l + r, ... }
+
+That is why `true == false` was a type error: the booleans were rejected by
+as_int before `==` ran. Strings cannot survive that either -- `"a"` is not an
+integer. So the fix is structural: evaluate both operands to VALUES, then
+dispatch on the operator TOGETHER WITH the operand types.
+
+    let l = eval(left)?;            // keep them as Values
+    let r = eval(right)?;
+    match (op, l, r) {
+        (Add, Int(a), Int(b)) => Int(a + b),
+        (Add, Str(a), Str(b)) => Str(a + b),   // same operator, different meaning
+        ...
+        (op, a, b) => Err("operator ... cannot be applied to ... and ..."),
+    }
+
+This is operator overloading in its simplest honest form: `+` means "add
+numbers" or "join strings" depending on what it is given. The operator decides
+which types it accepts, instead of the types being thrown away up front.
+
+### Strict about mixed types
+
+`"count: " + 5` is a TYPE ERROR, not an auto-conversion. This matches Rynix's
+whole stance -- it never silently converts between int and bool either, so it
+should not quietly stringify a number. The inconvenience points at a real
+future feature (a `str(n)` builtin) rather than papering over the gap. The
+error names the types: "operator + cannot be applied to string and number".
+
+### Escapes are a LEXER job
+
+A string literal is read by the lexer, which resolves escapes as it goes:
+`\n` becomes a real newline, `\t` a tab, `\"` a quote, `\\` a backslash. The
+token carries the DECODED characters, so the parser and evaluator never think
+about backslashes. A raw newline or end-of-input before the closing quote is
+an "unterminated string" error; an unknown escape like `\q` is rejected rather
+than passed through silently.
+
+### String comparisons
+
+`==` and `!=` compare strings for equality; `< <= > >=` compare them
+lexicographically -- character code by character code -- so "Apple" < "banana"
+because 'A' (65) comes before 'b' (98). Equality still requires BOTH sides to
+be the same type: comparing a string to a number is a type error.
+
+### A gift from the type system
+
+Adding `Value::Str` instantly broke two test helpers whose `match` on Value
+only handled Int and Bool -- the compiler refused to build until a Str arm was
+added to each. That is the point of exhaustive matching: introduce a new kind
+of value and the compiler walks you to every place that must now reckon with
+it. Nothing is silently forgotten.
+
+### Files
+- src/lexer/token.rs -- a Str(String) token kind (decoded contents).
+- src/lexer/lexer.rs -- read_string: scan "...", resolve escapes, error on
+  unterminated / unknown escape.
+- src/parser/ast.rs, src/parser/parser.rs -- a Str expression node, parsed in
+  the factor rule.
+- src/interpreter/eval.rs -- a Str value; Display / as_int / as_bool arms; the
+  (op, l, r) dispatch; type_name / op_symbol helpers for error messages.
+
+### Status
+Strings work end to end: literals, concatenation, comparison, escapes, and
+passing them through variables and functions. 139 passing tests (8 new).
+`.ryx` programs can now print labels, not just numbers.
