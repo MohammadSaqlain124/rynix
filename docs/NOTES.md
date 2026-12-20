@@ -1566,3 +1566,62 @@ it. Nothing is silently forgotten.
 Strings work end to end: literals, concatenation, comparison, escapes, and
 passing them through variables and functions. 139 passing tests (8 new).
 `.ryx` programs can now print labels, not just numbers.
+
+---
+
+## 26. str() -- the first builtin function
+
+Everything you could call in Rynix so far was a user-defined `fn`, written in
+Rynix and stored in the function registry. `str()` is the first BUILTIN: a
+function the language provides, implemented in Rust, that you cannot write in
+Rynix itself (there is no way to turn a number into its digit characters using
+only Rynix's current operators).
+
+### Builtins are an evaluator-only concern
+
+The important realization: the GRAMMAR already supports calling a builtin. The
+parser turns `str(5)` into the same `Expr::Call { name: "str", args: [5] }` it
+would build for any call -- it has no idea whether `str` is user-defined or
+built in. So this feature touches NO lexer, token, AST, or parser code. The
+whole thing is one guard at the top of the evaluator's Call arm:
+
+    Expr::Call { name, args } => {
+        if name.as_str() == "str" {          // builtin, checked FIRST
+            // arity check, then:
+            let value = eval(&args[0], env)?;
+            return Ok(Value::Str(format!("{}", value)));
+        }
+        // ... otherwise the existing user-function path, unchanged ...
+    }
+
+A builtin is purely an evaluation-time idea: the front end already knows how to
+call things; the evaluator just recognizes one name as special.
+
+### Display does the conversion
+
+`str` accepts ANY value and returns its text, because `Value` already has a
+Display impl (written for `print`, extended for strings). So
+`format!("{}", value)` is the entire conversion -- `str(5)` -> "5",
+`str(true)` -> "true", `str("hi")` -> "hi". That is the payoff of having put
+"how a value renders" in one place: every new consumer of it (print, then
+strings, now str) reuses the same arms.
+
+### Why str() exists
+
+We deliberately made `"n = " + 5` a type error when we added strings (strict,
+no silent coercion). `str()` is the honest escape hatch: an EXPLICIT
+conversion. `"n = " + str(n)` now works, and the strictness still stands --
+nothing converts unless you ask.
+
+### Details
+- Arity: exactly one argument, else "str expects 1 argument, got N".
+- Builtins are checked before user functions, so `str` is effectively a
+  reserved name (a user `fn str` would be shadowed). A minor, documented limit.
+
+### Files
+- src/interpreter/eval.rs -- the builtin guard in the Call arm, plus tests.
+  No other file changed.
+
+### Status
+`str()` works for numbers, booleans, and strings, and makes number-in-text
+output natural. 144 passing tests (5 new).
