@@ -383,6 +383,18 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
         // run the body in a fresh scope with the parameters bound. A `return`
         // gives the call's value; falling off the end yields 0.
         Expr::Call { name, args } => {
+            // Builtin functions are provided by the language (implemented in
+            // Rust) and are checked BEFORE user-defined functions. The grammar
+            // already parsed this as a call, so a builtin needs no front-end
+            // support -- only this arm. `str(x)` turns any value into its text.
+            if name.as_str() == "str" {
+                if args.len() != 1 {
+                    return Err(format!("str expects 1 argument, got {}", args.len()));
+                }
+                let value = eval(&args[0], env)?;
+                return Ok(Value::Str(format!("{}", value)));
+            }
+
             let func = env
                 .get_function(name)
                 .ok_or_else(|| format!("undefined function: {}", name))?;
@@ -828,6 +840,32 @@ mod tests {
     fn strings_flow_through_variables_and_functions() {
         let out = output_of("fn greet(who) { return \"hi \" + who }\nlet name = \"sam\"\nprint greet(name)");
         assert_eq!(out, "hi sam");
+    }
+
+    #[test]
+    fn str_converts_a_number() {
+        assert_eq!(output_of("print str(42)"), "42");
+    }
+
+    #[test]
+    fn str_converts_a_boolean() {
+        assert_eq!(output_of("print str(true)"), "true");
+    }
+
+    #[test]
+    fn str_of_a_string_is_unchanged() {
+        assert_eq!(output_of("print str(\"hi\")"), "hi");
+    }
+
+    #[test]
+    fn str_enables_number_concatenation() {
+        assert_eq!(output_of("print \"n = \" + str(2 + 3)"), "n = 5");
+    }
+
+    #[test]
+    fn str_with_wrong_arity_errors() {
+        assert!(run_str("str(1, 2)").is_err());
+        assert!(run_str("str()").is_err());
     }
 }
 
