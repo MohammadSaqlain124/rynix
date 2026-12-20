@@ -210,3 +210,8 @@ becomes a permanent regression test.
   binary-operator evaluator was restructured to dispatch on (operator, operand
   types) instead of coercing both operands to i64 first — the seed of operator
   overloading. New token: Str; new AST node: Str.
+- 2026-12-20 — `str()`, Rynix's first builtin function: converts any value
+  (number, boolean, string) to its text form, implemented with the existing
+  Display impl. Checked before user-defined functions in the evaluator's Call
+  path; needs no lexer/parser/AST support because the grammar already parses
+  `str(x)` as a call. Closes the strict-`+` gap -- `"n = " + str(n)` now works.
