@@ -45,15 +45,21 @@
   instead of coercing both operands to i64 first — the seed of operator
   overloading. 139 tests (8 new). Notes 25. Commits: one per file.
 
+### 2026-12-20 — str() builtin
+- First builtin function: `str(x)` converts any value (number/bool/string) to
+  its text form, via the existing Display impl. Checked before user functions
+  in the evaluator's Call arm; no lexer/parser/AST change (the grammar already
+  parses `str(x)` as a call). Closes the strict-`+` gap. 144 tests (5 new).
+  Notes 26. Commit: one file (eval.rs).
+
 ## Snapshot
-- Current version: v0.8.0 — a complete little programming language, run from
+- Current version: v0.8.1 — a complete little programming language, run from
   `.ryx` source files:
   arithmetic, variables, mutation, booleans, comparisons, if/else, while,
-  print, block scoping, functions with recursion, and strings.
-  Turing-complete.
-- Milestone: strings done — a third value type. Binary operators now dispatch
-  on operand types (the seed of operator overloading). `.ryx` programs can
-  print labels, not just numbers.
+  print, block scoping, functions with recursion, strings, and a str()
+  builtin. Turing-complete.
+- Milestone: str() done — the first builtin function (number/bool/string ->
+  string), which closes the strict-`+` gap: `"n = " + str(n)` now works.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -72,9 +78,11 @@
 - Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
   lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
   operations (e.g. string + number) are strict type errors.
+- Builtins: `str(x)` converts any value (number/bool/string) to its text form
+  (the first builtin function); checked before user-defined functions.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 139 passing tests, no warnings. Repo pushed; one commit per file.
+- 144 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -84,7 +92,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI runner (reads and runs a `.ryx` file)
-- docs/            — DESIGN.md, NOTES.md (0-25), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-26), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -118,6 +126,8 @@
   escapes resolved in the lexer; mixed-type ops are strict type errors.
 - Binary operators dispatch on (operator, operand types) rather than coercing
   both operands to int first.
+- Builtins (e.g. `str`) are handled in the evaluator's call path, checked
+  before user functions; they need no lexer/parser/AST support.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -127,16 +137,14 @@
 ## Known limitations
 - No first-class functions / closures (can't pass a function as a value).
 - Numbers, booleans, strings only (no floats, arrays).
-- No int<->string conversion yet (a `str()` builtin would pair with strict `+`).
 - No boolean equality (`true == false`).
 - No modulo operator `%` yet (blocks FizzBuzz / primality demos).
 
-## Next milestone (candidates, decide next session)
-- (a) A `str()` builtin (number -> string), so `print "n = " + str(n)` works —
-  pairs naturally with the strict `+` decision. Claude's lean.
+## Next milestone (Sam's chosen order)
+- (a) First-class functions / closures — functions become values you can store
+  in variables and pass as arguments. The big one. NEXT.
 - (b) A modulo operator `%` (small; unlocks FizzBuzz, primality).
-- (c) First-class functions / closures.
-- (d) A REPL (read-eval-print loop).
+- (c) A REPL (read-eval-print loop).
 
 ## Next task
 - Decide, then build.
