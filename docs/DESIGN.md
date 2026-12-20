@@ -203,3 +203,10 @@ becomes a permanent regression test.
   exit). The `.ryx` extension is a convention, not enforced — the runner reads
   any path. Dropped the old last-value `Result:` echo; programs communicate
   through `print`. Added an examples/ corpus.
+- 2026-12-19 — Strings: a third value type (Value::Str). Double-quoted literals
+  with `\n \t \" \\` escapes resolved in the lexer; `+` concatenates two
+  strings; `== != < <= > >=` compare strings (lexicographic). Mixed-type
+  operations (string + number, string < number) are strict type errors. The
+  binary-operator evaluator was restructured to dispatch on (operator, operand
+  types) instead of coercing both operands to i64 first — the seed of operator
+  overloading. New token: Str; new AST node: Str.
