@@ -52,14 +52,22 @@
   parses `str(x)` as a call). Closes the strict-`+` gap. 144 tests (5 new).
   Notes 26. Commit: one file (eval.rs).
 
+### 2026-12-21 — first-class functions
+- A function is now a Value (Value::Function, a name-handle into the registry),
+  so it can be stored in a variable, passed as an argument, and returned. A
+  bare function name evaluates to this value; the call path invokes a function
+  held in a variable/parameter; variables shadow functions of the same name.
+  Evaluator-only (no front-end change). 150 tests (6 new). Notes 27. Commit:
+  one file (eval.rs). Closures + lambdas deferred.
+
 ## Snapshot
-- Current version: v0.8.1 — a complete little programming language, run from
+- Current version: v0.8.2 — a complete little programming language, run from
   `.ryx` source files:
   arithmetic, variables, mutation, booleans, comparisons, if/else, while,
-  print, block scoping, functions with recursion, strings, and a str()
-  builtin. Turing-complete.
-- Milestone: str() done — the first builtin function (number/bool/string ->
-  string), which closes the strict-`+` gap: `"n = " + str(n)` now works.
+  print, block scoping, first-class functions with recursion, strings, and a
+  str() builtin. Turing-complete.
+- Milestone: first-class functions — functions are now values you can store in
+  variables, pass as arguments, and return. (Closures and lambdas deferred.)
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -71,6 +79,9 @@
 - Functions: `fn name(params) { body }`, calls `name(args)` as expressions,
   `return expr`; recursion; hoisted (call-before-define works); a function
   sees globals + its params only; no-return yields 0.
+- Functions are first-class values: `let f = fib`, pass a function as an
+  argument, return a function. Represented by name (a registry handle); no
+  closures or lambdas yet.
 - Output: `print <expression>`, collected into a returned buffer.
 - Runs `.ryx` source files from the command line (`cargo run -- file.ryx`):
   output to stdout, errors to stderr with a non-zero exit. examples/ corpus
@@ -82,7 +93,7 @@
   (the first builtin function); checked before user-defined functions.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 144 passing tests, no warnings. Repo pushed; one commit per file.
+- 150 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -92,7 +103,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI runner (reads and runs a `.ryx` file)
-- docs/            — DESIGN.md, NOTES.md (0-26), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-27), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -128,6 +139,9 @@
   both operands to int first.
 - Builtins (e.g. `str`) are handled in the evaluator's call path, checked
   before user functions; they need no lexer/parser/AST support.
+- Functions are first-class values, a name-handle into the registry
+  (Value::Function(name)); a variable shadows a function of the same name. No
+  closures or anonymous functions yet.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -135,16 +149,17 @@
   `return` via a Flow signal; lexical call scoping (globals + params only).
 
 ## Known limitations
-- No first-class functions / closures (can't pass a function as a value).
-- Numbers, booleans, strings only (no floats, arrays).
+- No closures or anonymous functions (lambdas); functions are first-class
+  values but do not capture their defining scope.
+- No chained calls like `f()()` (the call target must be a name).
+- Numbers, booleans, strings, functions only (no floats, arrays).
 - No boolean equality (`true == false`).
 - No modulo operator `%` yet (blocks FizzBuzz / primality demos).
 
 ## Next milestone (Sam's chosen order)
-- (a) First-class functions / closures — functions become values you can store
-  in variables and pass as arguments. The big one. NEXT.
-- (b) A modulo operator `%` (small; unlocks FizzBuzz, primality).
-- (c) A REPL (read-eval-print loop).
+- (a) A modulo operator `%` (small; unlocks FizzBuzz, primality). NEXT.
+- (b) A REPL (read-eval-print loop).
+- Deferred to their own topics: closures + anonymous functions (lambdas).
 
 ## Next task
 - Decide, then build.
