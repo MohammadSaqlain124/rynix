@@ -10,8 +10,8 @@ complexity treated as a first-class concern.
 **Status:** early development (v0.8) — a working, Turing-complete
 tree-walking interpreter: arithmetic, variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
-functions with recursion, strings, and a `str()` builtin. Runs `.ryx` source
-files from the command line.
+functions (first-class — values you can pass and return) with recursion,
+strings, and a `str()` builtin. Runs `.ryx` source files from the command line.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -38,6 +38,9 @@ fn fact(n) {
 print fact(5)              ~ 120 ~
 print "half" + "baked"     ~ strings concatenate ~
 print "fact(5) = " + str(fact(5))   ~ str() converts the number ~
+
+fn apply(f, x) { return f(x) }
+print apply(fact, 5)       ~ 120 — functions are first-class ~
 ```
 
 ## Test
