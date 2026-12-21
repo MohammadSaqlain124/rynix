@@ -215,3 +215,10 @@ becomes a permanent regression test.
   Display impl. Checked before user-defined functions in the evaluator's Call
   path; needs no lexer/parser/AST support because the grammar already parses
   `str(x)` as a call. Closes the strict-`+` gap -- `"n = " + str(n)` now works.
+- 2026-12-21 — First-class functions: a function is now a Value
+  (Value::Function), so it can be stored in a variable, passed as an argument,
+  and returned. Represented as a name-handle into the function registry; a bare
+  function name evaluates to this value, and the call path invokes a function
+  held in a variable or parameter. Variables shadow functions of the same name.
+  Evaluator-only (no front-end change). Closures and anonymous functions
+  deferred to their own later topics.
