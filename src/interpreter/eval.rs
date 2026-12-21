@@ -2,13 +2,16 @@ use crate::parser::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
 use std::fmt;
 
-// A Rynix value is EITHER an integer or a boolean. This is the type
+// A Rynix value: an integer, boolean, string, or function. This is the type
 // `eval` produces.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i64),
     Bool(bool),
     Str(String),
+    // A first-class function value: the name of its entry in the function
+    // registry. Can be stored, passed, and returned. (No closures/lambdas yet.)
+    Function(String),
 }
 
 // How a value prints to the user (e.g. the program's final result).
@@ -18,6 +21,7 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{}", n),
             Value::Bool(b) => write!(f, "{}", b),
             Value::Str(s) => write!(f, "{}", s),
+            Value::Function(name) => write!(f, "<function {}>", name),
         }
     }
 }
@@ -30,6 +34,7 @@ fn as_int(value: Value) -> Result<i64, String> {
         Value::Int(n) => Ok(n),
         Value::Bool(_) => Err("expected a number, found a boolean".to_string()),
         Value::Str(_) => Err("expected a number, found a string".to_string()),
+        Value::Function(_) => Err("expected a number, found a function".to_string()),
     }
 }
 
@@ -40,6 +45,7 @@ fn as_bool(value: Value) -> Result<bool, String> {
         Value::Bool(b) => Ok(b),
         Value::Int(_) => Err("expected a boolean, found a number".to_string()),
         Value::Str(_) => Err("expected a boolean, found a string".to_string()),
+        Value::Function(_) => Err("expected a boolean, found a function".to_string()),
     }
 }
 
@@ -49,6 +55,7 @@ fn type_name(value: &Value) -> &'static str {
         Value::Int(_) => "number",
         Value::Bool(_) => "boolean",
         Value::Str(_) => "string",
+        Value::Function(_) => "function",
     }
 }
 
@@ -315,9 +322,18 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
 
         Expr::Str(s) => Ok(Value::Str(s.clone())),
 
-        Expr::Identifier(name) => env
-            .get(name)
-            .ok_or_else(|| format!("undefined variable: {}", name)),
+        Expr::Identifier(name) => {
+            // A variable of this name wins. If there is no such variable but a
+            // function by this name exists, the name evaluates to a first-class
+            // function value -- which is what makes `let f = fib` work.
+            if let Some(value) = env.get(name) {
+                Ok(value)
+            } else if env.get_function(name).is_some() {
+                Ok(Value::Function(name.clone()))
+            } else {
+                Err(format!("undefined variable: {}", name))
+            }
+        }
 
         Expr::Unary { op, operand } => {
             let value = eval(operand, env)?;
@@ -395,8 +411,18 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                 return Ok(Value::Str(format!("{}", value)));
             }
 
+            // Resolve the call target. A variable of this name wins and must
+            // hold a function value (else it is a "not a function" error); with
+            // no such variable, fall back to a registry function by name. This
+            // is what lets `f(x)` work when `f` is a variable or parameter
+            // holding a function value -- the heart of first-class functions.
+            let target = match env.get(name) {
+                Some(Value::Function(target)) => target,
+                Some(_) => return Err(format!("'{}' is not a function", name)),
+                None => name.clone(),
+            };
             let func = env
-                .get_function(name)
+                .get_function(&target)
                 .ok_or_else(|| format!("undefined function: {}", name))?;
             if args.len() != func.params.len() {
                 return Err(format!(
@@ -444,6 +470,7 @@ mod tests {
             Value::Int(n) => Ok(n),
             Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
             Value::Str(s) => panic!("expected an integer, got string {:?}", s),
+            Value::Function(s) => panic!("expected an integer, got function {:?}", s),
         }
     }
 
@@ -453,6 +480,7 @@ mod tests {
             Value::Bool(b) => b,
             Value::Int(n) => panic!("expected a boolean, got integer {}", n),
             Value::Str(s) => panic!("expected a boolean, got string {:?}", s),
+            Value::Function(s) => panic!("expected a boolean, got function {:?}", s),
         }
     }
 
@@ -866,6 +894,40 @@ mod tests {
     fn str_with_wrong_arity_errors() {
         assert!(run_str("str(1, 2)").is_err());
         assert!(run_str("str()").is_err());
+    }
+
+    #[test]
+    fn function_stored_in_a_variable_can_be_called() {
+        let src = "fn square(n) { return n * n }\nlet f = square\nf(6)";
+        assert_eq!(eval_int(src).unwrap(), 36);
+    }
+
+    #[test]
+    fn function_passed_as_argument() {
+        let src = "fn square(n) { return n * n }\nfn apply(g, x) { return g(x) }\napply(square, 7)";
+        assert_eq!(eval_int(src).unwrap(), 49);
+    }
+
+    #[test]
+    fn function_returned_from_a_function() {
+        let src = "fn square(n) { return n * n }\nfn pick() { return square }\nlet h = pick()\nh(5)";
+        assert_eq!(eval_int(src).unwrap(), 25);
+    }
+
+    #[test]
+    fn bare_function_name_is_a_value() {
+        assert_eq!(output_of("fn f(n) { return n }\nprint f"), "<function f>");
+    }
+
+    #[test]
+    fn calling_a_non_function_errors() {
+        assert!(run_str("let x = 5\nx(3)").is_err());
+    }
+
+    #[test]
+    fn local_variable_shadows_a_function_name() {
+        let src = "fn square(n) { return n * n }\nfn use_it(square) { return square + 1 }\nuse_it(10)";
+        assert_eq!(eval_int(src).unwrap(), 11);
     }
 }
 
