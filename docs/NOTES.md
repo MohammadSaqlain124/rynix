@@ -1625,3 +1625,80 @@ nothing converts unless you ask.
 ### Status
 `str()` works for numbers, booleans, and strings, and makes number-in-text
 output natural. 144 passing tests (5 new).
+
+---
+
+## 27. First-class functions
+
+A value is FIRST-CLASS if you can do with it everything you can do with any
+other value: store it in a variable, pass it as an argument, return it. Numbers
+and strings were already first-class. Functions were not -- you could define
+`fib` and call `fib(10)`, but `let f = fib` failed. Now functions are values
+too.
+
+### The blocker: two namespaces
+
+Rynix kept variables and functions in SEPARATE worlds. Variables live in the
+scope stack (`env.get`); functions live in a separate registry
+(`env.get_function`). So the name `fib` existed only in the registry, and
+`let f = fib` looked `fib` up as a VARIABLE, didn't find one, and errored. To
+be first-class, a function has to be able to live in the variable world -- it
+has to be a `Value`.
+
+### A function as a value (the name-handle)
+
+We added `Value::Function(String)`: a function value is just the NAME of its
+entry in the registry. Calling it means "look this name up in the registry and
+invoke." This is the simplest representation that fits reality right now: every
+function is a named, top-level registry entry, so a handle is enough. (When we
+later add anonymous functions / lambdas, this will have to grow to carry the
+actual definition -- a deliberate trade of simplicity-now for later work.)
+
+### Two small evaluator changes
+
+1. A bare name falls back to the registry. In the Identifier arm: if the name
+   is not a variable but IS a registry function, it evaluates to
+   `Value::Function(name)`. That one `else if` is what makes `let f = fib` work.
+
+2. The call path resolves its target instead of always hitting the registry:
+
+       let target = match env.get(name) {
+           Some(Value::Function(target)) => target,           // a var holding a fn
+           Some(_) => return Err("'...' is not a function"),  // a var holding a non-fn
+           None => name.clone(),                              // not a var -> registry
+       };
+
+   This is what lets `f(x)` work when `f` is a variable or a PARAMETER holding a
+   function -- which is exactly how a higher-order function calls the function
+   passed to it.
+
+### What this gives you
+
+    fn square(n) { return n * n }
+    fn apply(f, x) { return f(x) }
+    print apply(square, 9)    ~ 81 ~
+
+Store, pass, return, call. Note the precedence that falls out for free: because
+variables are consulted before the registry, a local parameter named `square`
+cleanly shadows a global `fn square`.
+
+### Scope: what we deliberately did NOT build
+
+- CLOSURES -- a function that remembers the local variables from where it was
+  defined. That needs the scope STACK replaced with reference-counted
+  environment chains, and there is nothing to capture yet (no nested fns). Its
+  own later topic.
+- ANONYMOUS functions / LAMBDAS -- function literals with no name. Needs real
+  grammar changes. Also later.
+
+So this is "first-class VALUES," honestly not "closures."
+
+### Files
+- src/interpreter/eval.rs -- Value::Function; Display/as_int/as_bool/type_name
+  arms; the Identifier fallback and the call-target resolution. No front-end
+  change (the grammar already parsed `let f = fib` and `f(x)`).
+
+### Status
+Functions are first-class values. 150 passing tests (6 new). Three features in
+a row -- str, strings' concat paths, and this -- landed in the evaluator alone,
+a sign the front end was factored well.
