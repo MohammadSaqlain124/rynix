@@ -102,6 +102,7 @@ pub enum BinaryOp {
     Subtract, // -
     Multiply, // *
     Divide,   // /
+    Modulo,   // %
 
     // Comparison -> boolean
     Less,         // <
