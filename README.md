@@ -8,7 +8,7 @@ to DSA level — with best-in-class error messages and time/space
 complexity treated as a first-class concern.
 
 **Status:** early development (v0.8) — a working, Turing-complete
-tree-walking interpreter: arithmetic, variables, mutation, booleans,
+tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, and a `str()` builtin. Runs `.ryx` source files from the command line.
@@ -41,6 +41,7 @@ print "fact(5) = " + str(fact(5))   ~ str() converts the number ~
 
 fn apply(f, x) { return f(x) }
 print apply(fact, 5)       ~ 120 — functions are first-class ~
+print 17 % 5               ~ 2 — modulo ~
 ```
 
 ## Test
