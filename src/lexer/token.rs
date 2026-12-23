@@ -38,6 +38,7 @@ pub enum TokenKind {
     Minus,        // -
     Star,         // *
     Slash,        // /
+    Percent,      // %
     Equals,       // =
     EqualEqual,   // ==
     BangEqual,    // !=
