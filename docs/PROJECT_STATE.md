@@ -60,18 +60,24 @@
   Evaluator-only (no front-end change). 150 tests (6 new). Notes 27. Commit:
   one file (eval.rs). Closures + lambdas deferred.
 
+### 2026-12-23 — modulo (%)
+- A full-stack operator: Percent token (lexer), BinaryOp::Modulo (AST), parsed
+  in parse_term at multiplication precedence (parser), evaluated with remainder
+  semantics (sign of dividend) and a `% 0` guard (eval). Integers only. 158
+  tests (8 new). Notes 28. Commits: one per file (5).
+
 ## Snapshot
-- Current version: v0.8.2 — a complete little programming language, run from
+- Current version: v0.8.3 — a complete little programming language, run from
   `.ryx` source files:
-  arithmetic, variables, mutation, booleans, comparisons, if/else, while,
-  print, block scoping, first-class functions with recursion, strings, and a
-  str() builtin. Turing-complete.
-- Milestone: first-class functions — functions are now values you can store in
-  variables, pass as arguments, and return. (Closures and lambdas deferred.)
+  arithmetic (incl. modulo), variables, mutation, booleans, comparisons,
+  if/else, while, print, block scoping, first-class functions with recursion,
+  strings, and a str() builtin. Turing-complete.
+- Milestone: modulo (`%`) — a full-stack operator (lexer -> parser -> eval),
+  remainder semantics. FizzBuzz and primality checks are now writable.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
-- Arithmetic (+ - * /, parens, precedence, unary minus, i64), booleans,
+- Arithmetic (+ - * / %, parens, precedence, unary minus, i64), booleans,
   comparisons (-> bool), with strict typing (type mismatches are errors).
 - Variables: `let` declares (block-local, shadows); `x = value` reassigns an
   existing variable in any enclosing scope.
@@ -93,7 +99,7 @@
   (the first builtin function); checked before user-defined functions.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 150 passing tests, no warnings. Repo pushed; one commit per file.
+- 158 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -103,7 +109,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI runner (reads and runs a `.ryx` file)
-- docs/            — DESIGN.md, NOTES.md (0-27), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-28), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -119,7 +125,7 @@
     expression -> comparison
     comparison -> additive (("<"|"<="|">"|">="|"=="|"!=") additive)*
     additive   -> term (("+" | "-") term)*
-    term       -> unary (("*" | "/") unary)*
+    term       -> unary (("*" | "/" | "%") unary)*
     unary      -> "-" unary | factor
     factor     -> NUMBER | STRING | IDENTIFIER | call | "true" | "false" | "(" expression ")"
     call       -> IDENTIFIER "(" (expression ("," expression)*)? ")"
@@ -142,6 +148,8 @@
 - Functions are first-class values, a name-handle into the registry
   (Value::Function(name)); a variable shadows a function of the same name. No
   closures or anonymous functions yet.
+- Modulo `%` has multiplication precedence and remainder semantics (sign of the
+  dividend, Rust's `%`); `% 0` is a runtime error, like `/ 0`.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -154,11 +162,9 @@
 - No chained calls like `f()()` (the call target must be a name).
 - Numbers, booleans, strings, functions only (no floats, arrays).
 - No boolean equality (`true == false`).
-- No modulo operator `%` yet (blocks FizzBuzz / primality demos).
 
 ## Next milestone (Sam's chosen order)
-- (a) A modulo operator `%` (small; unlocks FizzBuzz, primality). NEXT.
-- (b) A REPL (read-eval-print loop).
+- (a) A REPL (read-eval-print loop) — an interactive prompt. LAST on the list.
 - Deferred to their own topics: closures + anonymous functions (lambdas).
 
 ## Next task
