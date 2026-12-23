@@ -1702,3 +1702,53 @@ So this is "first-class VALUES," honestly not "closures."
 Functions are first-class values. 150 passing tests (6 new). Three features in
 a row -- str, strings' concat paths, and this -- landed in the evaluator alone,
 a sign the front end was factored well.
+
+---
+
+## 28. Modulo (`%`) -- a full-stack operator
+
+The last three features (str, string operators, first-class functions) all
+lived entirely in the evaluator. `%` is the opposite: a small operator that
+touches EVERY phase of the pipeline. It is the clearest reminder of how one
+character of syntax flows from raw text all the way to execution.
+
+### One character, four phases
+- LEXER: `%` becomes a `Percent` token (a single-character operator, like `+`).
+- AST: a new `BinaryOp::Modulo`.
+- PARSER: `%` is handled in `parse_term`, the SAME rule as `*` and `/`.
+- EVALUATOR: a `(Modulo, Int, Int)` dispatch arm, with a `% 0` guard.
+
+### Precedence is just placement
+
+There is no precedence table in Rynix -- the grammar's LAYERS are the
+precedence. By adding `%` to `parse_term` (where `*` and `/` live) rather than
+`parse_additive` (where `+` and `-` live), `%` automatically binds tighter than
+`+`. So `7 + 10 % 3` parses as `7 + (10 % 3)` = 8, and `20 % 7 % 4` as
+`(20 % 7) % 4` (left-associative, like the other term operators).
+
+### Remainder, not floored modulo
+
+Rynix's `%` uses Rust's native `%`: the REMAINDER, whose sign follows the
+DIVIDEND. So `-7 % 3 == -1` (not 2). This is what C, Java, and Rust do, and it
+is the honest choice for us because it agrees with our truncating `/`:
+`a == (a / b) * b + (a % b)` holds. (Python's floored modulo, where the sign
+follows the divisor, would be inconsistent with how our `/` already rounds
+toward zero.) `% 0` is a runtime error, exactly like `/ 0`.
+
+### The compiler, again
+
+Adding `BinaryOp::Modulo` made `op_symbol`'s `match` non-exhaustive until a `%`
+arm was added -- the same exhaustiveness nudge we have seen at every type/op
+addition.
+
+### Files
+- src/lexer/token.rs -- the Percent token kind.
+- src/lexer/lexer.rs -- tokenize `%`.
+- src/parser/ast.rs -- BinaryOp::Modulo.
+- src/parser/parser.rs -- parse `%` in parse_term.
+- src/interpreter/eval.rs -- the Modulo dispatch arm + op_symbol entry.
+
+### Status
+Modulo works across the whole pipeline. 158 passing tests (8 new: one per phase
+plus the sign, by-zero, and type-error cases). FizzBuzz and primality checks
+are now writable Rynix.
