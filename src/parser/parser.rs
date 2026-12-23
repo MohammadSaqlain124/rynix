@@ -311,6 +311,7 @@ impl Parser {
             let op = match self.peek().kind {
                 TokenKind::Star => BinaryOp::Multiply,
                 TokenKind::Slash => BinaryOp::Divide,
+                TokenKind::Percent => BinaryOp::Modulo,
                 _ => break,
             };
             self.advance();
@@ -761,6 +762,22 @@ mod tests {
     fn return_statement_parses() {
         let stmt = parse_one("return 42");
         assert!(matches!(stmt, Stmt::Return(_)));
+    }
+
+    #[test]
+    fn modulo_binds_like_multiplication() {
+        // 7 + 10 % 3  ->  7 + (10 % 3)
+        let stmt = parse_one("7 + 10 % 3");
+        let expected = Stmt::Expression(Expr::Binary {
+            left: Box::new(Expr::Number("7".to_string())),
+            op: BinaryOp::Add,
+            right: Box::new(Expr::Binary {
+                left: Box::new(Expr::Number("10".to_string())),
+                op: BinaryOp::Modulo,
+                right: Box::new(Expr::Number("3".to_string())),
+            }),
+        });
+        assert_eq!(stmt, expected);
     }
 }
 
