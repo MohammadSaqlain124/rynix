@@ -66,6 +66,7 @@ fn op_symbol(op: &BinaryOp) -> &'static str {
         BinaryOp::Subtract => "-",
         BinaryOp::Multiply => "*",
         BinaryOp::Divide => "/",
+        BinaryOp::Modulo => "%",
         BinaryOp::Less => "<",
         BinaryOp::LessEqual => "<=",
         BinaryOp::Greater => ">",
@@ -359,6 +360,13 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                         Err("division by zero".to_string())
                     } else {
                         Ok(Value::Int(a / b))
+                    }
+                }
+                (BinaryOp::Modulo, Value::Int(a), Value::Int(b)) => {
+                    if b == 0 {
+                        Err("modulo by zero".to_string())
+                    } else {
+                        Ok(Value::Int(a % b))
                     }
                 }
 
@@ -928,6 +936,38 @@ mod tests {
     fn local_variable_shadows_a_function_name() {
         let src = "fn square(n) { return n * n }\nfn use_it(square) { return square + 1 }\nuse_it(10)";
         assert_eq!(eval_int(src).unwrap(), 11);
+    }
+
+    #[test]
+    fn modulo_basic() {
+        assert_eq!(eval_int("10 % 3").unwrap(), 1);
+        assert_eq!(eval_int("12 % 4").unwrap(), 0);
+    }
+
+    #[test]
+    fn modulo_precedence_matches_multiplication() {
+        assert_eq!(eval_int("7 + 10 % 3").unwrap(), 8);
+    }
+
+    #[test]
+    fn modulo_is_left_associative() {
+        assert_eq!(eval_int("20 % 7 % 4").unwrap(), 2);
+    }
+
+    #[test]
+    fn modulo_follows_sign_of_dividend() {
+        assert_eq!(eval_int("-7 % 3").unwrap(), -1);
+        assert_eq!(eval_int("7 % 3").unwrap(), 1);
+    }
+
+    #[test]
+    fn modulo_by_zero_errors() {
+        assert!(eval_int("5 % 0").is_err());
+    }
+
+    #[test]
+    fn modulo_on_a_string_is_a_type_error() {
+        assert!(run_str("\"x\" % 2").is_err());
     }
 }
 
