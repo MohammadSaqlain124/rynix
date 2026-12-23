@@ -246,6 +246,7 @@ fn single_char_token(c: char) -> Option<TokenKind> {
         '-' => Some(TokenKind::Minus),
         '*' => Some(TokenKind::Star),
         '/' => Some(TokenKind::Slash),
+        '%' => Some(TokenKind::Percent),
         '(' => Some(TokenKind::LeftParen),
         ')' => Some(TokenKind::RightParen),
         '{' => Some(TokenKind::LeftBrace),
@@ -492,6 +493,13 @@ mod tests {
         let mut lexer = Lexer::new("print");
         let tokens = lexer.tokenize().unwrap();
         assert_eq!(tokens[0].kind, TokenKind::Print);
+    }
+
+    #[test]
+    fn percent_is_tokenized() {
+        let mut lexer = Lexer::new("10 % 3");
+        let tokens = lexer.tokenize().unwrap();
+        assert_eq!(tokens[1].kind, TokenKind::Percent);
     }
 }
 
