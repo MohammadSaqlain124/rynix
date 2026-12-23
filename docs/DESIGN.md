@@ -222,3 +222,7 @@ becomes a permanent regression test.
   held in a variable or parameter. Variables shadow functions of the same name.
   Evaluator-only (no front-end change). Closures and anonymous functions
   deferred to their own later topics.
+- 2026-12-23 — Modulo `%`: a full-stack operator touching every phase -- a
+  Percent token (lexer), a Modulo binary op (AST), parsed in `parse_term` at
+  multiplication precedence (parser), and evaluated with remainder semantics
+  (sign of the dividend) and a `% 0` guard (evaluator). Integers only.
