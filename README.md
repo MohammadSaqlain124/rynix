@@ -7,11 +7,11 @@ Rynix is designed to be a language you can write real algorithms in — up
 to DSA level — with best-in-class error messages and time/space
 complexity treated as a first-class concern.
 
-**Status:** early development (v0.8) — a working, Turing-complete
+**Status:** early development (v0.9) — a working, Turing-complete
 tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
-strings, and a `str()` builtin. Runs `.ryx` source files from the command line.
+strings, and a `str()` builtin. Runs `.ryx` files or an interactive REPL.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -25,6 +25,21 @@ cargo run -- examples/fib.ryx
 
 See the [`examples/`](examples/) folder for starter programs
 (`factorial.ryx`, `fib.ryx`, `sum.ryx`).
+
+Or start the interactive REPL — run with no file argument:
+
+```bash
+cargo run
+```
+
+State persists across lines, and bare expressions are echoed:
+
+```
+rynix> let x = 5
+rynix> x * x
+25
+rynix> exit
+```
 
 ## Example
 
