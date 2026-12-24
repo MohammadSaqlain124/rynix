@@ -1752,3 +1752,74 @@ addition.
 Modulo works across the whole pipeline. 158 passing tests (8 new: one per phase
 plus the sign, by-zero, and type-error cases). FizzBuzz and primality checks
 are now writable Rynix.
+
+---
+
+## 29. A REPL (and reshaping the driver)
+
+Every feature until now changed the LANGUAGE -- the lexer, parser, or
+evaluator. The REPL changes the DRIVER: the host program in main.rs that uses
+the language. It is a Read-Eval-Print Loop: show a prompt, read a line, run it,
+print the result, repeat.
+
+    rynix> let x = 5
+    rynix> x * x
+    25
+
+### The real problem: persistent state
+
+`run()` builds a FRESH `Env` every call and discards it. That is fine for
+running a whole file, but wrong for a REPL: `x` defined on one line must still
+exist on the next. So the REPL cannot call `run()` per line.
+
+The fix is a `Session`: a struct in eval.rs that owns ONE `Env` and exposes a
+`run(program)` that evaluates each input INTO that same Env. State persists
+because the Env is reused instead of rebuilt.
+
+`Session` HAS to live in eval.rs, because it reaches into `Env`'s private
+fields (the output buffer, the function registry). That is the encapsulation we
+set up long ago paying off: the REPL cannot poke at the Env from outside and
+corrupt it; it must go through a proper, checked entry point.
+
+### A subtlety: the output buffer
+
+Because the Env now lives across inputs, its `print` buffer would otherwise
+ACCUMULATE every line's output forever. So `Session::run` clears the buffer at
+the start of each input and takes just that input's output at the end. (`run`,
+which builds a throwaway Env, never had to think about this.)
+
+### The loop itself
+
+In main.rs: print `rynix> `, read a line, and
+- end-of-input (Ctrl+Z / Ctrl+D) or `exit`/`quit` -> leave;
+- empty line -> skip;
+- otherwise lex/parse/eval into the Session, print what it printed, then ECHO
+  the last expression's value (so `2 + 3` shows `5` without `print`);
+- an error prints the message and the loop KEEPS GOING -- a typo must not end
+  the session.
+
+How does the loop know which `cargo run` the user meant? By argument count:
+no file argument -> REPL; one file argument -> run that file (unchanged).
+
+### Testing something interactive
+
+The loop reads a terminal, so it cannot be unit-tested. But `Session` CAN:
+feed it two inputs in a row and assert that state persists, that output does
+not leak between inputs, and that a bad input leaves the session usable. The
+thin stdin loop stays a manual smoke test (like the file runner).
+
+### Why error recovery just works
+
+A line that errors keeps the loop alive AND leaves the Env uncorrupted --
+because every scope we ever push gets popped even on error (exec_scoped_block,
+leave_call). Groundwork from the scoping and function work pays off exactly
+here.
+
+### Files
+- src/interpreter/eval.rs -- the `Session` type + its tests.
+- src/main.rs -- argument dispatch (REPL vs file) and the loop.
+
+### Status
+Rynix is now interactive. 163 passing tests (5 new). This completes the five
+features planned for this stretch: strings, str(), first-class functions,
+modulo, and the REPL.
