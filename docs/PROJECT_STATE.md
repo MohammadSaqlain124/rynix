@@ -66,14 +66,22 @@
   semantics (sign of dividend) and a `% 0` guard (eval). Integers only. 158
   tests (8 new). Notes 28. Commits: one per file (5).
 
+### 2026-12-24 — a REPL
+- Interactive read-eval-print loop. `cargo run` with no file starts it; a file
+  argument still runs the file. A persistent Session (eval.rs) keeps ONE Env
+  across lines, so state persists; the loop (main.rs) echoes a bare
+  expression's value and survives errors. First change to the driver, not the
+  language. 163 tests (5 new). Notes 29. Commits: one per file (2).
+
 ## Snapshot
-- Current version: v0.8.3 — a complete little programming language, run from
-  `.ryx` source files:
+- Current version: v0.9.0 — a complete little programming language you can run
+  from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans, comparisons,
   if/else, while, print, block scoping, first-class functions with recursion,
   strings, and a str() builtin. Turing-complete.
-- Milestone: modulo (`%`) — a full-stack operator (lexer -> parser -> eval),
-  remainder semantics. FizzBuzz and primality checks are now writable.
+- Milestone: a REPL — Rynix is now interactive, state persisting across lines.
+  This completes all five features planned for this arc (strings, str(),
+  first-class functions, modulo, REPL).
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -92,6 +100,9 @@
 - Runs `.ryx` source files from the command line (`cargo run -- file.ryx`):
   output to stdout, errors to stderr with a non-zero exit. examples/ corpus
   (factorial.ryx, fib.ryx, sum.ryx).
+- Interactive REPL (`cargo run` with no file): one persistent session, state
+  survives across lines, bare expressions are echoed, errors don't end the
+  session. `exit`/`quit` or end-of-input to leave.
 - Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
   lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
   operations (e.g. string + number) are strict type errors.
@@ -99,7 +110,7 @@
   (the first builtin function); checked before user-defined functions.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 158 passing tests, no warnings. Repo pushed; one commit per file.
+- 163 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -108,8 +119,8 @@
 - src/interpreter/ — eval.rs (Value, Output, Flow, FuncDef, Env with a scope
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
-- src/main.rs      — CLI runner (reads and runs a `.ryx` file)
-- docs/            — DESIGN.md, NOTES.md (0-28), PROJECT_STATE.md, README.md
+- src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
+- docs/            — DESIGN.md, NOTES.md (0-29), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -150,6 +161,9 @@
   closures or anonymous functions yet.
 - Modulo `%` has multiplication precedence and remainder semantics (sign of the
   dividend, Rust's `%`); `% 0` is a runtime error, like `/ 0`.
+- The REPL keeps one persistent Session (Env) across lines and echoes a bare
+  expression's value; `cargo run` with no file starts it, a file argument runs
+  that file. Driver logic in main.rs; the Session entry point in eval.rs.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -162,10 +176,15 @@
 - No chained calls like `f()()` (the call target must be a name).
 - Numbers, booleans, strings, functions only (no floats, arrays).
 - No boolean equality (`true == false`).
+- The REPL is single-line only (each line is a complete program; no multi-line
+  entry of an unterminated block).
 
-## Next milestone (Sam's chosen order)
-- (a) A REPL (read-eval-print loop) — an interactive prompt. LAST on the list.
-- Deferred to their own topics: closures + anonymous functions (lambdas).
+## Next milestone (the planned five are all done)
+- Shipped: strings, str(), first-class functions, modulo, REPL. Rynix is a
+  complete, interactive, Turing-complete language.
+- Candidates for what's next (Sam decides): closures + anonymous functions
+  (lambdas); more builtins (len, input); a data type (arrays); boolean
+  equality; or starting the bytecode-VM backend (the long-term strategy).
 
 ## Next task
 - Decide, then build.
