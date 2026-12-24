@@ -226,3 +226,9 @@ becomes a permanent regression test.
   Percent token (lexer), a Modulo binary op (AST), parsed in `parse_term` at
   multiplication precedence (parser), and evaluated with remainder semantics
   (sign of the dividend) and a `% 0` guard (evaluator). Integers only.
+- 2026-12-24 — A REPL (interactive read-eval-print loop). `cargo run` with no
+  file argument starts it; a file argument still runs the file. A persistent
+  `Session` (added to eval.rs) keeps ONE Env alive across lines, so variables
+  and functions defined earlier remain in scope; the loop (in main.rs) echoes a
+  bare expression's value and keeps going after an error. First change to the
+  driver rather than the language itself. Completes the planned feature arc.
