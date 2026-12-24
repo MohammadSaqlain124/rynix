@@ -214,6 +214,51 @@ pub fn run(program: &Program) -> Result<Output, String> {
     })
 }
 
+// A persistent interactive session: one Env kept alive across inputs, so a
+// `let` or `fn` entered earlier is still available later. This is what the
+// REPL drives -- unlike `run`, which builds a fresh Env and discards it.
+pub struct Session {
+    env: Env,
+}
+
+impl Session {
+    pub fn new() -> Session {
+        Session { env: Env::new() }
+    }
+
+    // Evaluate one input (a parsed program, e.g. a REPL line) INTO the
+    // persistent environment, returning what it printed and its last value.
+    // Because the Env is reused across calls, state persists between inputs.
+    pub fn run(&mut self, program: &Program) -> Result<Output, String> {
+        // Hoist functions this input defines into the persistent registry.
+        for stmt in program {
+            if let Stmt::Function { name, params, body } = stmt {
+                self.env.define_function(
+                    name,
+                    FuncDef {
+                        params: params.clone(),
+                        body: body.clone(),
+                    },
+                );
+            }
+        }
+
+        // Start this input's output fresh: the Env persists across inputs, so
+        // we must not re-report what earlier inputs printed.
+        self.env.output.clear();
+
+        let flow = exec_block(program, &mut self.env)?;
+        let value = match flow {
+            Flow::Normal(v) => v,
+            Flow::Return(v) => Some(v),
+        };
+        Ok(Output {
+            printed: std::mem::take(&mut self.env.output),
+            value,
+        })
+    }
+}
+
 // Execute a list of statements. If one triggers a `return`, stop and
 // propagate it; otherwise return the value of the last expression statement.
 fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
@@ -968,6 +1013,55 @@ mod tests {
     #[test]
     fn modulo_on_a_string_is_a_type_error() {
         assert!(run_str("\"x\" % 2").is_err());
+    }
+
+    // Parse a source string into a program (no execution), for Session tests.
+    fn parse_program(source: &str) -> Program {
+        let tokens = Lexer::new(source).tokenize().unwrap();
+        Parser::new(tokens).parse().unwrap()
+    }
+
+    #[test]
+    fn session_persists_variables_across_inputs() {
+        let mut s = Session::new();
+        s.run(&parse_program("let x = 5")).unwrap();
+        let out = s.run(&parse_program("x + 1")).unwrap();
+        assert_eq!(out.value, Some(Value::Int(6)));
+    }
+
+    #[test]
+    fn session_persists_functions_across_inputs() {
+        let mut s = Session::new();
+        s.run(&parse_program("fn sq(n) { return n * n }")).unwrap();
+        let out = s.run(&parse_program("sq(7)")).unwrap();
+        assert_eq!(out.value, Some(Value::Int(49)));
+    }
+
+    #[test]
+    fn session_reports_only_the_current_inputs_output() {
+        let mut s = Session::new();
+        let first = s.run(&parse_program("print 1")).unwrap();
+        assert_eq!(first.printed, vec!["1".to_string()]);
+        let second = s.run(&parse_program("print 2")).unwrap();
+        assert_eq!(second.printed, vec!["2".to_string()]);
+    }
+
+    #[test]
+    fn session_survives_an_error_and_keeps_state() {
+        let mut s = Session::new();
+        s.run(&parse_program("let x = 10")).unwrap();
+        assert!(s.run(&parse_program("x + true")).is_err());
+        let out = s.run(&parse_program("x")).unwrap();
+        assert_eq!(out.value, Some(Value::Int(10)));
+    }
+
+    #[test]
+    fn session_echoes_expression_value_but_not_statement() {
+        let mut s = Session::new();
+        let expr = s.run(&parse_program("2 + 3")).unwrap();
+        assert_eq!(expr.value, Some(Value::Int(5)));
+        let stmt = s.run(&parse_program("let y = 1")).unwrap();
+        assert_eq!(stmt.value, None);
     }
 }
 
