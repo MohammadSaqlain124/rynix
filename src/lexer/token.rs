@@ -50,6 +50,8 @@ pub enum TokenKind {
     // Grouping
     LeftParen,   // (
     RightParen,  // )
+    LeftBracket,  // [
+    RightBracket, // ]
     LeftBrace,   // {
     RightBrace,  // }
     Comma,       // ,
