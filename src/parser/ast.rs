@@ -42,6 +42,12 @@ pub enum Expr {
         name: String,
         args: Vec<Expr>,
     },
+
+    // Indexing: target[index], e.g. a[0]. Both are expressions.
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+    },
 }
 
 // A statement performs an action. A program is a sequence of these.
