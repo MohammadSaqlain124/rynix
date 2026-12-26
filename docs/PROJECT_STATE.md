@@ -73,20 +73,27 @@
   expression's value and survives errors. First change to the driver, not the
   language. 163 tests (5 new). Notes 29. Commits: one per file (2).
 
+### 2026-12-26 — boolean equality + len()
+- Boolean equality: `== !=` now work on booleans (two dispatch arms), so
+  `true == false` and comparing comparison results work; cross-type stays a
+  type error. len(): a builtin returning a string's character count; type
+  error on non-strings. Both eval-only. 170 tests (7 new). Notes 30-31.
+  Commits: one per feature (eval.rs).
+
 ## Snapshot
-- Current version: v0.9.0 — a complete little programming language you can run
+- Current version: v0.9.1 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
-  arithmetic (incl. modulo), variables, mutation, booleans, comparisons,
-  if/else, while, print, block scoping, first-class functions with recursion,
-  strings, and a str() builtin. Turing-complete.
-- Milestone: a REPL — Rynix is now interactive, state persisting across lines.
-  This completes all five features planned for this arc (strings, str(),
-  first-class functions, modulo, REPL).
+  arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
+  comparisons, if/else, while, print, block scoping, first-class functions with
+  recursion, strings, and str()/len() builtins. Turing-complete.
+- Milestone: boolean equality and len() done. Next big feature: arrays (the
+  DSA-enabler) toward a v1.0 release (target: end of January).
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
-- Arithmetic (+ - * / %, parens, precedence, unary minus, i64), booleans,
-  comparisons (-> bool), with strict typing (type mismatches are errors).
+- Arithmetic (+ - * / %, parens, precedence, unary minus, i64), booleans
+  (incl. `==`/`!=`), comparisons (-> bool), with strict typing (mismatches
+  are errors).
 - Variables: `let` declares (block-local, shadows); `x = value` reassigns an
   existing variable in any enclosing scope.
 - Control flow: if / else / else if; while. Blocks `{ }` are block-scoped.
@@ -106,11 +113,11 @@
 - Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
   lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
   operations (e.g. string + number) are strict type errors.
-- Builtins: `str(x)` converts any value (number/bool/string) to its text form
-  (the first builtin function); checked before user-defined functions.
+- Builtins: `str(x)` (any value -> its text form) and `len(s)` (a string's
+  character count); checked before user-defined functions.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 163 passing tests, no warnings. Repo pushed; one commit per file.
+- 170 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -120,7 +127,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-29), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-31), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -149,7 +156,8 @@
 - Comments: ~ ... ~ (multi-line; unterminated is an error).
 - Grammar layering encodes precedence; the evaluator is precedence-agnostic.
 - Mutability: `let` declares (block-local, shadows); `=` reassigns existing.
-- Booleans: distinct type; strict. `bool == bool` is still a type error.
+- Booleans: distinct type; strict. `bool == bool` / `!=` now supported;
+  cross-type comparison is still an error.
 - Strings: third value type; `+` concatenates; comparisons lexicographic;
   escapes resolved in the lexer; mixed-type ops are strict type errors.
 - Binary operators dispatch on (operator, operand types) rather than coercing
@@ -174,17 +182,17 @@
 - No closures or anonymous functions (lambdas); functions are first-class
   values but do not capture their defining scope.
 - No chained calls like `f()()` (the call target must be a name).
-- Numbers, booleans, strings, functions only (no floats, arrays).
-- No boolean equality (`true == false`).
+- Numbers, booleans, strings, functions only (no arrays or floats).
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
-## Next milestone (the planned five are all done)
-- Shipped: strings, str(), first-class functions, modulo, REPL. Rynix is a
-  complete, interactive, Turing-complete language.
-- Candidates for what's next (Sam decides): closures + anonymous functions
-  (lambdas); more builtins (len, input); a data type (arrays); boolean
-  equality; or starting the bytecode-VM backend (the long-term strategy).
+## Next milestone — road to v1.0 (target: end of January 2027)
+- Done since the arc: boolean equality, len().
+- NEXT: arrays/lists — literals, indexing, len(array), element assignment,
+  maybe push. The DSA-enabler; multi-session.
+- Then: input() builtin; a v1.0 polish pass (a real sort example, a v1.0
+  writeup, a v1.0.0 git tag).
+- Deferred past v1.0: closures + lambdas; the bytecode-VM backend.
 
 ## Next task
 - Decide, then build.
