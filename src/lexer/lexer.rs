@@ -249,6 +249,8 @@ fn single_char_token(c: char) -> Option<TokenKind> {
         '%' => Some(TokenKind::Percent),
         '(' => Some(TokenKind::LeftParen),
         ')' => Some(TokenKind::RightParen),
+        '[' => Some(TokenKind::LeftBracket),
+        ']' => Some(TokenKind::RightBracket),
         '{' => Some(TokenKind::LeftBrace),
         '}' => Some(TokenKind::RightBrace),
         ',' => Some(TokenKind::Comma),
