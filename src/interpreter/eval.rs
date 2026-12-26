@@ -434,8 +434,10 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                 // Equality: both sides must be the same type.
                 (BinaryOp::Equal, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
                 (BinaryOp::Equal, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Equal, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
                 (BinaryOp::NotEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
                 (BinaryOp::NotEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::NotEqual, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
 
                 // Anything else is a type error: the operator was given
                 // operand types it does not support (e.g. string + number).
@@ -1062,6 +1064,24 @@ mod tests {
         assert_eq!(expr.value, Some(Value::Int(5)));
         let stmt = s.run(&parse_program("let y = 1")).unwrap();
         assert_eq!(stmt.value, None);
+    }
+
+    #[test]
+    fn boolean_equality() {
+        assert!(eval_bool("true == true"));
+        assert!(!eval_bool("true == false"));
+        assert!(eval_bool("true != false"));
+        assert!(!eval_bool("false != false"));
+    }
+
+    #[test]
+    fn comparison_results_can_be_compared() {
+        assert!(eval_bool("(1 < 2) == (3 > 2)"));
+    }
+
+    #[test]
+    fn cross_type_equality_is_still_a_type_error() {
+        assert!(run_str("1 == true").is_err());
     }
 }
 
