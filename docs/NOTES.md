@@ -1859,3 +1859,67 @@ Two small decisions:
 `len` only measures strings today. It is deliberately the same shape we will
 reuse for ARRAYS next -- `len([1, 2, 3])` will slot in as one more match arm,
 the way string concatenation and now len were each one arm.
+
+---
+
+## 32. Arrays -- the first compound type
+
+Arrays are Rynix's first value that HOLDS other values, and the thing that
+makes it usable for real DSA work. Built in two steps today: build (literals)
+and read (indexing). Like modulo, this was full-stack -- every phase changed.
+
+### The value
+`Value::Array(Vec<Value>)`. Because an array holds `Value`s, two things come
+for free: arrays NEST (`[[1, 2], [3, 4]]` is just arrays inside an array), and
+EQUALITY is structural (Rust compares `Vec`s element by element, recursively).
+Arrays are heterogeneous -- `[1, "two", true]` is fine -- because Rynix only
+type-checks operations, not storage.
+
+### Literals (new grammar)
+`[e1, e2, ...]` in the parser's `factor` rule: consume `[`, parse
+comma-separated expressions until `]`; empty `[]` allowed; no trailing comma.
+Elements are expressions, evaluated when the literal runs, so `[x, x + 1]`
+works.
+
+### Printing
+A top-level string prints bare (`hi`), but INSIDE an array we quote it:
+`[1, "hi", true]`. Otherwise `[1, hi]` would be ambiguous -- is `hi` a string
+or a variable? The array's Display quotes string elements and defers to normal
+Display for everything else (so nested arrays and their strings format too).
+
+### Indexing (a new postfix layer)
+`a[i]` is a POSTFIX operator. In the grammar it sits between `unary` and
+`factor`:
+
+    unary   -> "-" unary | postfix
+    postfix -> factor ("[" expression "]")*
+
+So it binds very tightly and CHAINS: `m[1][0]` is `(m[1])[0]`, and it applies
+to any factor, even a literal -- `[10, 20][1]` is 20.
+
+Indexing fails loud, by the decisions we made:
+- out-of-bounds -> a runtime error ("index 5 out of bounds for array of length
+  3"), never a silent default;
+- the index must be an INTEGER (`a[true]` is a type error);
+- NO negative indices (`a[-1]` is just out of bounds);
+- array-only for now (string character indexing isn't in).
+
+### What extended for free
+`len` grew one arm (`Array(items) => items.len()`), and `== / !=` grew two
+(structural). The same additive pattern as every type we have added.
+
+### Deferred (next step)
+Element ASSIGNMENT (`a[i] = x`) and `push` -- arrays are READ-ONLY so far. Also
+string indexing, and negative indices, if we ever want them.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs -- `[` `]` tokens.
+- src/parser/ast.rs -- Expr::Array and Expr::Index.
+- src/parser/parser.rs -- array literals in factor; indexing in a new postfix rule.
+- src/interpreter/eval.rs -- Value::Array; Display; literal + index evaluation;
+  len and equality arms.
+
+### Status
+Arrays build, nest, print, measure, compare, and index. 185 passing tests
+(15 new across the two steps). Rynix can now hold and read collections -- the
+groundwork for real algorithms.
