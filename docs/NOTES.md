@@ -1823,3 +1823,39 @@ here.
 Rynix is now interactive. 163 passing tests (5 new). This completes the five
 features planned for this stretch: strings, str(), first-class functions,
 modulo, and the REPL.
+
+---
+
+## 30. Boolean equality
+
+A small gap we kept deferring: `==` and `!=` worked on numbers and strings but
+not booleans, so `true == false` was a type error. Because our binary operator
+dispatches on (operator, operand types), the fix is just two more arms:
+
+    (Equal,    Bool(a), Bool(b)) => Bool(a == b),
+    (NotEqual, Bool(a), Bool(b)) => Bool(a != b),
+
+Now you can compare booleans and, usefully, the RESULTS of comparisons:
+`(1 < 2) == (3 > 2)` is `true`. Cross-type comparison stays strict -- `1 == true`
+is still a type error, because there is no arm for mixed types and it falls to
+the catch-all. This is the payoff of type-dispatch again: extending an operator
+to a new type is additive, never a rewrite.
+
+---
+
+## 31. len() -- measuring a value
+
+`len(s)` returns the number of CHARACTERS in a string: `len("hello")` is 5.
+Like `str()`, it is a builtin -- a guard at the top of the Call arm, with no
+front-end change.
+
+Two small decisions:
+- It counts CHARACTERS, not bytes (`s.chars().count()`), so `len("a\tb")` is 3
+  and a multi-byte character counts as one. That matches what a user sees.
+- Wrong type is a clear error: `len(42)` reports "len expects a string, found a
+  number" (reusing the `type_name` helper from the operator errors). Arity is
+  checked too.
+
+`len` only measures strings today. It is deliberately the same shape we will
+reuse for ARRAYS next -- `len([1, 2, 3])` will slot in as one more match arm,
+the way string concatenation and now len were each one arm.
