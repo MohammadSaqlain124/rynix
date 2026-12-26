@@ -11,7 +11,7 @@ complexity treated as a first-class concern.
 tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
-strings, and a `str()` builtin. Runs `.ryx` files or an interactive REPL.
+strings, and `str()`/`len()` builtins. Runs `.ryx` files or an interactive REPL.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
