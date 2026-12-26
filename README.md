@@ -11,7 +11,8 @@ complexity treated as a first-class concern.
 tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
-strings, and `str()`/`len()` builtins. Runs `.ryx` files or an interactive REPL.
+strings, arrays, and `str()`/`len()` builtins. Runs `.ryx` files or an
+interactive REPL.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -57,6 +58,10 @@ print "fact(5) = " + str(fact(5))   ~ str() converts the number ~
 fn apply(f, x) { return f(x) }
 print apply(fact, 5)       ~ 120 — functions are first-class ~
 print 17 % 5               ~ 2 — modulo ~
+
+let nums = [10, 20, 30]
+print nums[1]              ~ 20 — arrays ~
+print len(nums)            ~ 3 ~
 ```
 
 ## Test
