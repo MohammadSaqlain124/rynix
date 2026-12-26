@@ -80,14 +80,24 @@
   error on non-strings. Both eval-only. 170 tests (7 new). Notes 30-31.
   Commits: one per feature (eval.rs).
 
+### 2026-12-26 — arrays (build + read)
+- First compound type. Full-stack: bracket tokens; Expr::Array + Expr::Index;
+  array literals in the parser and indexing as a new postfix layer;
+  Value::Array (Vec<Value>, heterogeneous, nests). Printing quotes strings
+  inside; len() and == extend to arrays; indexing is zero-based with loud
+  out-of-bounds errors, integer indices, no negatives, array-only. Read-only so
+  far — element assignment and push are next. 185 tests (15 new). Notes 32.
+  Commits: one per file (8 across the two steps).
+
 ## Snapshot
-- Current version: v0.9.1 — a complete little programming language you can run
+- Current version: v0.9.2 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
   comparisons, if/else, while, print, block scoping, first-class functions with
-  recursion, strings, and str()/len() builtins. Turing-complete.
-- Milestone: boolean equality and len() done. Next big feature: arrays (the
-  DSA-enabler) toward a v1.0 release (target: end of January).
+  recursion, strings, arrays (build + index), and str()/len() builtins.
+  Turing-complete.
+- Milestone: arrays — the first compound type. Literals, indexing, len, and
+  equality done (read-only). Element assignment + push next, toward v1.0.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -113,11 +123,14 @@
 - Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
   lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
   operations (e.g. string + number) are strict type errors.
-- Builtins: `str(x)` (any value -> its text form) and `len(s)` (a string's
-  character count); checked before user-defined functions.
+- Builtins: `str(x)` (any value -> its text form) and `len(x)` (length of a
+  string or array); checked before user-defined functions.
+- Arrays: literals `[1, 2, 3]` (heterogeneous, nestable), indexing `a[i]`
+  (zero-based, bounds-checked), and array equality. Read-only so far (no
+  element assignment yet).
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 170 passing tests, no warnings. Repo pushed; one commit per file.
+- 185 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -127,7 +140,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-31), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-32), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -144,8 +157,10 @@
     comparison -> additive (("<"|"<="|">"|">="|"=="|"!=") additive)*
     additive   -> term (("+" | "-") term)*
     term       -> unary (("*" | "/" | "%") unary)*
-    unary      -> "-" unary | factor
-    factor     -> NUMBER | STRING | IDENTIFIER | call | "true" | "false" | "(" expression ")"
+    unary      -> "-" unary | postfix
+    postfix    -> factor ("[" expression "]")*
+    factor     -> NUMBER | STRING | array | IDENTIFIER | call | "true" | "false" | "(" expression ")"
+    array      -> "[" (expression ("," expression)*)? "]"
     call       -> IDENTIFIER "(" (expression ("," expression)*)? ")"
 
 ## Decisions locked
@@ -172,6 +187,9 @@
 - The REPL keeps one persistent Session (Env) across lines and echoes a bare
   expression's value; `cargo run` with no file starts it, a file argument runs
   that file. Driver logic in main.rs; the Session entry point in eval.rs.
+- Arrays: `Value::Array(Vec<Value>)`, heterogeneous and nestable; literals
+  `[...]`; indexing is a postfix rule binding tighter than unary; out-of-bounds
+  is a runtime error; indices are non-negative integers; array-only for now.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -182,17 +200,19 @@
 - No closures or anonymous functions (lambdas); functions are first-class
   values but do not capture their defining scope.
 - No chained calls like `f()()` (the call target must be a name).
-- Numbers, booleans, strings, functions only (no arrays or floats).
+- Numbers, booleans, strings, functions, and arrays (no floats or maps).
+- Arrays are read-only so far: no element assignment (`a[i] = x`) or push yet;
+  indexing is array-only (no string indexing) and has no negative indices.
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
 ## Next milestone — road to v1.0 (target: end of January 2027)
-- Done since the arc: boolean equality, len().
-- NEXT: arrays/lists — literals, indexing, len(array), element assignment,
-  maybe push. The DSA-enabler; multi-session.
+- Done: boolean equality, len(), arrays (build + index, read-only).
+- NEXT: finish arrays — element assignment (`a[i] = x`) and `push`.
 - Then: input() builtin; a v1.0 polish pass (a real sort example, a v1.0
   writeup, a v1.0.0 git tag).
-- Deferred past v1.0: closures + lambdas; the bytecode-VM backend.
+- Deferred past v1.0: closures + lambdas; string indexing; the bytecode-VM
+  backend.
 
 ## Next task
 - Decide, then build.
