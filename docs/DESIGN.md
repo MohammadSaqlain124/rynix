@@ -232,3 +232,7 @@ becomes a permanent regression test.
   and functions defined earlier remain in scope; the loop (in main.rs) echoes a
   bare expression's value and keeps going after an error. First change to the
   driver rather than the language itself. Completes the planned feature arc.
+- 2026-12-26 — Boolean equality: `== !=` extended to booleans (two dispatch
+  arms); cross-type comparison stays a type error. len(): a builtin returning a
+  string's character count (characters, not bytes), with a type error on
+  non-strings -- the same shape arrays will reuse. Both evaluator-only.
