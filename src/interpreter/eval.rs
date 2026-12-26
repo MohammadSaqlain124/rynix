@@ -397,6 +397,26 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             Ok(Value::Array(values))
         }
 
+        Expr::Index { target, index } => {
+            let target_val = eval(target, env)?;
+            let index_val = eval(index, env)?;
+            match target_val {
+                Value::Array(items) => {
+                    let i = as_int(index_val)?; // the index must be an integer
+                    if i < 0 || i as usize >= items.len() {
+                        Err(format!(
+                            "index {} out of bounds for array of length {}",
+                            i,
+                            items.len()
+                        ))
+                    } else {
+                        Ok(items[i as usize].clone())
+                    }
+                }
+                other => Err(format!("cannot index a {}", type_name(&other))),
+            }
+        }
+
         Expr::Identifier(name) => {
             // A variable of this name wins. If there is no such variable but a
             // function by this name exists, the name evaluates to a first-class
@@ -1198,6 +1218,43 @@ mod tests {
     #[test]
     fn array_elements_are_evaluated() {
         assert_eq!(output_of("let x = 5\nprint [x, x + 1, x * 2]"), "[5, 6, 10]");
+    }
+
+    #[test]
+    fn array_indexing_reads_elements() {
+        assert_eq!(eval_int("let a = [10, 20, 30]\na[0]").unwrap(), 10);
+        assert_eq!(eval_int("let a = [10, 20, 30]\na[2]").unwrap(), 30);
+    }
+
+    #[test]
+    fn index_with_an_expression() {
+        assert_eq!(eval_int("let a = [5, 6, 7]\nlet i = 1\na[i + 1]").unwrap(), 7);
+    }
+
+    #[test]
+    fn index_a_literal_directly() {
+        assert_eq!(eval_int("[100, 200][1]").unwrap(), 200);
+    }
+
+    #[test]
+    fn nested_array_indexing() {
+        assert_eq!(eval_int("let m = [[1, 2], [3, 4]]\nm[1][0]").unwrap(), 3);
+    }
+
+    #[test]
+    fn index_out_of_bounds_errors() {
+        assert!(run_str("let a = [1, 2, 3]\na[5]").is_err());
+        assert!(run_str("let a = [1, 2, 3]\na[0 - 1]").is_err());
+    }
+
+    #[test]
+    fn indexing_a_non_array_errors() {
+        assert!(run_str("let x = 5\nx[0]").is_err());
+    }
+
+    #[test]
+    fn index_must_be_an_integer() {
+        assert!(run_str("let a = [1, 2]\na[true]").is_err());
     }
 }
 
