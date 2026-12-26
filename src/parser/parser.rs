@@ -336,11 +336,26 @@ impl Parser {
                 operand: Box::new(operand),
             })
         } else {
-            self.parse_factor()
+            self.parse_postfix()
         }
     }
 
-    // factor -> NUMBER | STRING | IDENTIFIER | "true" | "false" | "(" expression ")"
+    // postfix -> factor ("[" expression "]")*   (array indexing, chains left to right)
+    fn parse_postfix(&mut self) -> Result<Expr, String> {
+        let mut expr = self.parse_factor()?;
+        while self.peek().kind == TokenKind::LeftBracket {
+            self.advance(); // consume [
+            let index = self.parse_expression()?;
+            self.expect(TokenKind::RightBracket)?;
+            expr = Expr::Index {
+                target: Box::new(expr),
+                index: Box::new(index),
+            };
+        }
+        Ok(expr)
+    }
+
+    // factor -> NUMBER | STRING | array | IDENTIFIER | call | "true" | "false" | "(" expression ")"
     fn parse_factor(&mut self) -> Result<Expr, String> {
         let token = self.peek().clone();
 
