@@ -15,6 +15,10 @@ pub enum Expr {
     // A string literal's value (already decoded by the lexer).
     Str(String),
 
+    // An array literal: [e1, e2, ...]. Each element is an expression,
+    // evaluated when the literal runs.
+    Array(Vec<Expr>),
+
     // Using a variable's value, e.g. the `x` in `x + 2`.
     Identifier(String),
 
