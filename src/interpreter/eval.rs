@@ -466,6 +466,23 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                 return Ok(Value::Str(format!("{}", value)));
             }
 
+            if name.as_str() == "len" {
+                if args.len() != 1 {
+                    return Err(format!("len expects 1 argument, got {}", args.len()));
+                }
+                let value = eval(&args[0], env)?;
+                match value {
+                    // Count characters, not bytes, so len matches what you see.
+                    Value::Str(s) => return Ok(Value::Int(s.chars().count() as i64)),
+                    other => {
+                        return Err(format!(
+                            "len expects a string, found a {}",
+                            type_name(&other)
+                        ))
+                    }
+                }
+            }
+
             // Resolve the call target. A variable of this name wins and must
             // hold a function value (else it is a "not a function" error); with
             // no such variable, fall back to a registry function by name. This
@@ -1082,6 +1099,28 @@ mod tests {
     #[test]
     fn cross_type_equality_is_still_a_type_error() {
         assert!(run_str("1 == true").is_err());
+    }
+
+    #[test]
+    fn len_of_a_string() {
+        assert_eq!(eval_int("len(\"hello\")").unwrap(), 5);
+        assert_eq!(eval_int("len(\"\")").unwrap(), 0);
+    }
+
+    #[test]
+    fn len_counts_characters_after_escapes() {
+        assert_eq!(eval_int("len(\"a\\tb\")").unwrap(), 3);
+    }
+
+    #[test]
+    fn len_of_a_non_string_is_a_type_error() {
+        assert!(run_str("len(42)").is_err());
+    }
+
+    #[test]
+    fn len_with_wrong_arity_errors() {
+        assert!(run_str("len()").is_err());
+        assert!(run_str("len(\"a\", \"b\")").is_err());
     }
 }
 
