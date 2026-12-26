@@ -12,6 +12,9 @@ pub enum Value {
     // A first-class function value: the name of its entry in the function
     // registry. Can be stored, passed, and returned. (No closures/lambdas yet.)
     Function(String),
+    // An array: an ordered list of values. May hold a mix of types, and may
+    // nest (its elements are themselves Values).
+    Array(Vec<Value>),
 }
 
 // How a value prints to the user (e.g. the program's final result).
@@ -22,6 +25,21 @@ impl fmt::Display for Value {
             Value::Bool(b) => write!(f, "{}", b),
             Value::Str(s) => write!(f, "{}", s),
             Value::Function(name) => write!(f, "<function {}>", name),
+            Value::Array(items) => {
+                write!(f, "[")?;
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    // Quote strings INSIDE an array so [1, "hi"] is
+                    // unambiguous, though a top-level string prints bare.
+                    match item {
+                        Value::Str(s) => write!(f, "\"{}\"", s)?,
+                        other => write!(f, "{}", other)?,
+                    }
+                }
+                write!(f, "]")
+            }
         }
     }
 }
@@ -34,6 +52,7 @@ fn as_int(value: Value) -> Result<i64, String> {
         Value::Int(n) => Ok(n),
         Value::Bool(_) => Err("expected a number, found a boolean".to_string()),
         Value::Str(_) => Err("expected a number, found a string".to_string()),
+        Value::Array(_) => Err("expected a number, found an array".to_string()),
         Value::Function(_) => Err("expected a number, found a function".to_string()),
     }
 }
@@ -45,6 +64,7 @@ fn as_bool(value: Value) -> Result<bool, String> {
         Value::Bool(b) => Ok(b),
         Value::Int(_) => Err("expected a boolean, found a number".to_string()),
         Value::Str(_) => Err("expected a boolean, found a string".to_string()),
+        Value::Array(_) => Err("expected a boolean, found an array".to_string()),
         Value::Function(_) => Err("expected a boolean, found a function".to_string()),
     }
 }
@@ -55,6 +75,7 @@ fn type_name(value: &Value) -> &'static str {
         Value::Int(_) => "number",
         Value::Bool(_) => "boolean",
         Value::Str(_) => "string",
+        Value::Array(_) => "array",
         Value::Function(_) => "function",
     }
 }
@@ -368,6 +389,14 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
 
         Expr::Str(s) => Ok(Value::Str(s.clone())),
 
+        Expr::Array(elements) => {
+            let mut values = Vec::new();
+            for e in elements {
+                values.push(eval(e, env)?);
+            }
+            Ok(Value::Array(values))
+        }
+
         Expr::Identifier(name) => {
             // A variable of this name wins. If there is no such variable but a
             // function by this name exists, the name evaluates to a first-class
@@ -435,9 +464,11 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                 (BinaryOp::Equal, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
                 (BinaryOp::Equal, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a == b)),
                 (BinaryOp::Equal, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
+                (BinaryOp::Equal, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a == b)),
                 (BinaryOp::NotEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
                 (BinaryOp::NotEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a != b)),
                 (BinaryOp::NotEqual, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
+                (BinaryOp::NotEqual, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a != b)),
 
                 // Anything else is a type error: the operator was given
                 // operand types it does not support (e.g. string + number).
@@ -474,9 +505,10 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                 match value {
                     // Count characters, not bytes, so len matches what you see.
                     Value::Str(s) => return Ok(Value::Int(s.chars().count() as i64)),
+                    Value::Array(items) => return Ok(Value::Int(items.len() as i64)),
                     other => {
                         return Err(format!(
-                            "len expects a string, found a {}",
+                            "len expects a string or array, found a {}",
                             type_name(&other)
                         ))
                     }
@@ -543,6 +575,7 @@ mod tests {
             Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
             Value::Str(s) => panic!("expected an integer, got string {:?}", s),
             Value::Function(s) => panic!("expected an integer, got function {:?}", s),
+            Value::Array(a) => panic!("expected an integer, got array {:?}", a),
         }
     }
 
@@ -553,6 +586,7 @@ mod tests {
             Value::Int(n) => panic!("expected a boolean, got integer {}", n),
             Value::Str(s) => panic!("expected a boolean, got string {:?}", s),
             Value::Function(s) => panic!("expected a boolean, got function {:?}", s),
+            Value::Array(a) => panic!("expected a boolean, got array {:?}", a),
         }
     }
 
@@ -1121,6 +1155,49 @@ mod tests {
     fn len_with_wrong_arity_errors() {
         assert!(run_str("len()").is_err());
         assert!(run_str("len(\"a\", \"b\")").is_err());
+    }
+
+    #[test]
+    fn array_literal_prints() {
+        assert_eq!(output_of("print [1, 2, 3]"), "[1, 2, 3]");
+    }
+
+    #[test]
+    fn empty_array_prints() {
+        assert_eq!(output_of("print []"), "[]");
+    }
+
+    #[test]
+    fn array_quotes_strings_inside() {
+        assert_eq!(output_of("print [1, \"hi\", true]"), "[1, \"hi\", true]");
+    }
+
+    #[test]
+    fn arrays_can_nest() {
+        assert_eq!(output_of("print [[1, 2], [3, 4]]"), "[[1, 2], [3, 4]]");
+    }
+
+    #[test]
+    fn len_of_an_array() {
+        assert_eq!(eval_int("len([10, 20, 30])").unwrap(), 3);
+        assert_eq!(eval_int("len([])").unwrap(), 0);
+    }
+
+    #[test]
+    fn array_equality() {
+        assert!(eval_bool("[1, 2, 3] == [1, 2, 3]"));
+        assert!(!eval_bool("[1, 2] == [1, 2, 3]"));
+        assert!(eval_bool("[1, 2] != [2, 1]"));
+    }
+
+    #[test]
+    fn array_can_hold_mixed_types() {
+        assert_eq!(eval_int("len([1, \"two\", true])").unwrap(), 3);
+    }
+
+    #[test]
+    fn array_elements_are_evaluated() {
+        assert_eq!(output_of("let x = 5\nprint [x, x + 1, x * 2]"), "[5, 6, 10]");
     }
 }
 
