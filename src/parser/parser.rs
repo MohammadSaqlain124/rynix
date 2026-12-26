@@ -361,6 +361,24 @@ impl Parser {
                 self.advance();
                 Ok(Expr::Str(text))
             }
+            TokenKind::LeftBracket => {
+                self.advance(); // consume [
+                let mut elements = Vec::new();
+                // Empty array [] skips the loop; otherwise parse
+                // comma-separated expressions until the closing ].
+                if self.peek().kind != TokenKind::RightBracket {
+                    loop {
+                        elements.push(self.parse_expression()?);
+                        if self.peek().kind == TokenKind::Comma {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.expect(TokenKind::RightBracket)?;
+                Ok(Expr::Array(elements))
+            }
             TokenKind::Identifier(name) => {
                 self.advance();
                 // An identifier followed by "(" is a function call.
@@ -377,7 +395,7 @@ impl Parser {
                 Ok(expr)
             }
             _ => Err(format!(
-                "expected a number, string, name, boolean, or '(', found {:?} at line {}, column {}",
+                "expected a number, string, array, name, boolean, or '(', found {:?} at line {}, column {}",
                 token.kind, token.line, token.column
             )),
         }
