@@ -236,3 +236,10 @@ becomes a permanent regression test.
   arms); cross-type comparison stays a type error. len(): a builtin returning a
   string's character count (characters, not bytes), with a type error on
   non-strings -- the same shape arrays will reuse. Both evaluator-only.
+- 2026-12-26 — Arrays, the first compound type. Full-stack: bracket tokens,
+  Expr::Array + Expr::Index, array literals in the parser and indexing as a new
+  postfix rule (between unary and factor), and Value::Array(Vec<Value>) --
+  heterogeneous, nestable, with structural equality from Rust's Vec. Printing
+  quotes strings inside a container; len() and == extend to arrays. Indexing is
+  zero-based, bounds-checked (loud error), integer-only, non-negative, and
+  array-only. Element assignment and push deferred to the next step.
