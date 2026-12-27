@@ -60,6 +60,13 @@ pub enum Stmt {
     // variable that was never declared is an error (checked at runtime).
     Assign { name: String, value: Expr },
 
+    // `name[index] = value` — assign into an array element in place.
+    IndexAssign {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
+
     // if condition { then_block } else { else_block }  (else optional).
     // A block is a list of statements. For `else if`, else_block holds a
     // single nested If statement.
