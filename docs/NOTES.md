@@ -1923,3 +1923,65 @@ string indexing, and negative indices, if we ever want them.
 Arrays build, nest, print, measure, compare, and index. 185 passing tests
 (15 new across the two steps). Rynix can now hold and read collections -- the
 groundwork for real algorithms.
+
+---
+
+## 33. Mutable arrays -- element assignment and push
+
+Yesterday arrays could be built and read. Today they became MUTABLE: you can
+change an element and append. This is the write half, and it is the first time
+Rynix changes PART of a compound value in place.
+
+### The obstacle, and get_mut
+
+Our `Env::get` CLONES the value out (so a variable read hands back a copy).
+You cannot mutate through a copy. So mutation needed a second door:
+
+    fn get_mut(&mut self, name: &str) -> Option<&mut Value> { ... }
+
+It returns a MUTABLE reference to the stored value, so we can poke one array
+element or push onto the Vec without rebuilding the whole array.
+
+### Element assignment: generalized assignment
+
+`a[i] = x` is just assignment with a richer left-hand side. The left of `=`
+used to be only a variable name; now a statement also accepts an INDEX target.
+The parser already knew how to parse `a[i]` (the Index expression), so a
+statement simply checks for a trailing `= value` and, if the target is an
+index into a named variable, builds an IndexAssign.
+
+One detail the borrow checker forces: evaluate the index and the new value
+FIRST, then take the `&mut` to the array -- you cannot evaluate expressions
+while holding the mutable borrow.
+
+Scope: single-level only (`a[i] = x`, `a` a variable). Nested `m[0][1] = x`
+needs recursive mutable navigation into the inner array and is deferred.
+
+### push: a mutating special-form
+
+`push(a, x)` appends in place and returns the new length. Unlike `str`/`len`
+(which take values), push's FIRST argument must be a plain array VARIABLE:
+
+    push([1, 2], 3)   ~ error: push's first argument must be an array variable ~
+
+That restriction is the honest consequence of our value model. Values are
+copied, so to actually grow the array the user sees, push must mutate THAT
+variable -- it reaches it by name via get_mut. Appending to a throwaway
+expression would change a copy no one keeps, so we forbid it.
+
+### The payoff
+
+With element assignment and push, real algorithms are writable. A bubble sort
+-- swap adjacent out-of-order elements, pass after pass -- now runs in Rynix
+and prints a sorted array. That is the whole point of a compound type.
+
+### Files
+- src/parser/ast.rs -- Stmt::IndexAssign.
+- src/parser/parser.rs -- a statement checks a parsed expression for a trailing
+  `= value`, producing an element assignment when the target is an index.
+- src/interpreter/eval.rs -- Env::get_mut; the IndexAssign execution; the push
+  builtin.
+
+### Status
+Arrays are complete: build, read, assign, append, measure, compare. 193 passing
+tests (8 new). Rynix can now express real DSA-level programs.
