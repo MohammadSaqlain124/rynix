@@ -89,15 +89,24 @@
   far — element assignment and push are next. 185 tests (15 new). Notes 32.
   Commits: one per file (8 across the two steps).
 
+### 2026-12-27 — mutable arrays (element assignment + push)
+- Arrays became mutable. New Env::get_mut returns a &mut into a stored value
+  (the first in-place mutation of a compound value). `a[i] = x` via a
+  generalized assignment (lvalue is a variable or an index; single-level,
+  nested deferred). push(a, x) is a mutating special-form builtin whose first
+  arg must be an array variable; returns the new length. A bubble sort now runs
+  in Rynix. 193 tests (8 new). Notes 33. Commits: one per file (3).
+
 ## Snapshot
-- Current version: v0.9.2 — a complete little programming language you can run
+- Current version: v0.9.3 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
   comparisons, if/else, while, print, block scoping, first-class functions with
-  recursion, strings, arrays (build + index), and str()/len() builtins.
+  recursion, strings, mutable arrays, and str()/len()/push() builtins.
   Turing-complete.
-- Milestone: arrays — the first compound type. Literals, indexing, len, and
-  equality done (read-only). Element assignment + push next, toward v1.0.
+- Milestone: arrays are complete — literals, indexing, element assignment, and
+  push. Real algorithms now run (a bubble sort works). Next: input(), then a
+  v1.0 polish pass.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -123,14 +132,14 @@
 - Strings: double-quoted literals with `\n \t \" \\` escapes (resolved in the
   lexer); `+` concatenates; `== != < <= > >=` work (lexicographic). Mixed-type
   operations (e.g. string + number) are strict type errors.
-- Builtins: `str(x)` (any value -> its text form) and `len(x)` (length of a
-  string or array); checked before user-defined functions.
-- Arrays: literals `[1, 2, 3]` (heterogeneous, nestable), indexing `a[i]`
-  (zero-based, bounds-checked), and array equality. Read-only so far (no
-  element assignment yet).
+- Builtins: `str(x)` (any value -> text), `len(x)` (string/array length), and
+  `push(arr, x)` (append in place); checked before user-defined functions.
+- Arrays: literals `[1, 2, 3]` (heterogeneous, nestable), indexing `a[i]`,
+  element assignment `a[i] = x`, `push(a, x)` (appends in place), `len`, and
+  equality. Mutable — real algorithms (e.g. a bubble sort) run.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 185 passing tests, no warnings. Repo pushed; one commit per file.
+- 193 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -140,13 +149,13 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-32), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-33), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
     statement  -> let | assign | if | while | print | function | return | expr
     let        -> "let" IDENTIFIER "=" expression
-    assign     -> IDENTIFIER "=" expression
+    assign     -> (IDENTIFIER | IDENTIFIER "[" expression "]") "=" expression
     if         -> "if" expression block ("else" (if | block))?
     while      -> "while" expression block
     print      -> "print" expression
@@ -190,6 +199,9 @@
 - Arrays: `Value::Array(Vec<Value>)`, heterogeneous and nestable; literals
   `[...]`; indexing is a postfix rule binding tighter than unary; out-of-bounds
   is a runtime error; indices are non-negative integers; array-only for now.
+- Arrays are mutable: `a[i] = x` (generalized assignment; single-level) and
+  push(a, x) (mutating builtin, first arg must be a variable, returns the new
+  length). Mutation goes through Env::get_mut.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
@@ -201,18 +213,18 @@
   values but do not capture their defining scope.
 - No chained calls like `f()()` (the call target must be a name).
 - Numbers, booleans, strings, functions, and arrays (no floats or maps).
-- Arrays are read-only so far: no element assignment (`a[i] = x`) or push yet;
-  indexing is array-only (no string indexing) and has no negative indices.
+- No nested element assignment (`m[0][1] = x`); indexing is array-only (no
+  string indexing) and has no negative indices.
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
 ## Next milestone — road to v1.0 (target: end of January 2027)
-- Done: boolean equality, len(), arrays (build + index, read-only).
-- NEXT: finish arrays — element assignment (`a[i] = x`) and `push`.
-- Then: input() builtin; a v1.0 polish pass (a real sort example, a v1.0
-  writeup, a v1.0.0 git tag).
-- Deferred past v1.0: closures + lambdas; string indexing; the bytecode-VM
-  backend.
+- Done: boolean equality, len(), arrays (complete — build, index, assign, push).
+- NEXT: input() builtin (read a line), so programs can take data.
+- Then: a v1.0 polish pass — a real example program (the bubble sort),
+  README/DESIGN v1.0 writeup, a v1.0.0 git tag.
+- Deferred past v1.0: nested index assignment; closures + lambdas; string
+  indexing; the bytecode-VM backend.
 
 ## Next task
 - Decide, then build.
