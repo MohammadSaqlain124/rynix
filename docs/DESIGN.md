@@ -243,3 +243,9 @@ becomes a permanent regression test.
   quotes strings inside a container; len() and == extend to arrays. Indexing is
   zero-based, bounds-checked (loud error), integer-only, non-negative, and
   array-only. Element assignment and push deferred to the next step.
+- 2026-12-27 — Mutable arrays. A new Env::get_mut returns a mutable reference
+  to a stored value, enabling the first in-place mutation of a compound value.
+  `a[i] = x` via a generalized assignment statement (the left of `=` may be a
+  variable or a single-level index; nested deferred). push(a, x) is a mutating
+  special-form builtin: its first argument must be an array variable (values
+  are copied, so it needs a named target), and it returns the new length.
