@@ -11,8 +11,8 @@ complexity treated as a first-class concern.
 tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
-strings, arrays, and `str()`/`len()` builtins. Runs `.ryx` files or an
-interactive REPL.
+strings, mutable arrays, and `str()`/`len()`/`push()` builtins. Runs `.ryx`
+files or an interactive REPL.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -61,7 +61,9 @@ print 17 % 5               ~ 2 — modulo ~
 
 let nums = [10, 20, 30]
 print nums[1]              ~ 20 — arrays ~
-print len(nums)            ~ 3 ~
+nums[0] = 99               ~ arrays are mutable ~
+push(nums, 40)             ~ append ~
+print nums                 ~ [99, 20, 30, 40] ~
 ```
 
 ## Test
