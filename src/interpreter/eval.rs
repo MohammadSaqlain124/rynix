@@ -151,6 +151,17 @@ impl Env {
         None
     }
 
+    // Like get, but returns a MUTABLE reference to the stored value, so an
+    // array element can be changed (or pushed to) in place without cloning.
+    fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
+        for scope in self.scopes.iter_mut().rev() {
+            if let Some(v) = scope.get_mut(name) {
+                return Some(v);
+            }
+        }
+        None
+    }
+
     // `=`: update an existing variable wherever it lives; error if nowhere.
     fn assign(&mut self, name: &str, value: Value) -> Result<(), String> {
         for scope in self.scopes.iter_mut().rev() {
@@ -313,6 +324,29 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
             let v = eval(value, env)?;
             env.assign(name, v)?;
             Ok(Flow::Normal(None))
+        }
+
+        Stmt::IndexAssign { name, index, value } => {
+            // Evaluate the index and the new value BEFORE borrowing the array
+            // mutably (we cannot eval while holding the &mut).
+            let i = as_int(eval(index, env)?)?;
+            let v = eval(value, env)?;
+            match env.get_mut(name) {
+                Some(Value::Array(items)) => {
+                    if i < 0 || i as usize >= items.len() {
+                        Err(format!(
+                            "index {} out of bounds for array of length {}",
+                            i,
+                            items.len()
+                        ))
+                    } else {
+                        items[i as usize] = v;
+                        Ok(Flow::Normal(None))
+                    }
+                }
+                Some(other) => Err(format!("cannot index a {}", type_name(other))),
+                None => Err(format!("cannot assign to undefined variable: {}", name)),
+            }
         }
 
         Stmt::If {
@@ -532,6 +566,36 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
                             type_name(&other)
                         ))
                     }
+                }
+            }
+
+            if name.as_str() == "push" {
+                if args.len() != 2 {
+                    return Err(format!("push expects 2 arguments, got {}", args.len()));
+                }
+                // push mutates its FIRST argument, so that argument must be a
+                // plain array variable (not a temporary we would throw away).
+                let target = match &args[0] {
+                    Expr::Identifier(n) => n.clone(),
+                    _ => {
+                        return Err(
+                            "push's first argument must be an array variable".to_string(),
+                        )
+                    }
+                };
+                let value = eval(&args[1], env)?;
+                match env.get_mut(&target) {
+                    Some(Value::Array(items)) => {
+                        items.push(value);
+                        return Ok(Value::Int(items.len() as i64));
+                    }
+                    Some(other) => {
+                        return Err(format!(
+                            "push expects an array, found a {}",
+                            type_name(other)
+                        ))
+                    }
+                    None => return Err(format!("undefined variable: {}", target)),
                 }
             }
 
@@ -1255,6 +1319,47 @@ mod tests {
     #[test]
     fn index_must_be_an_integer() {
         assert!(run_str("let a = [1, 2]\na[true]").is_err());
+    }
+
+    #[test]
+    fn element_assignment_changes_in_place() {
+        assert_eq!(output_of("let a = [1, 2, 3]\na[1] = 20\nprint a"), "[1, 20, 3]");
+    }
+
+    #[test]
+    fn element_assignment_out_of_bounds_errors() {
+        assert!(run_str("let a = [1, 2]\na[5] = 9").is_err());
+    }
+
+    #[test]
+    fn element_assignment_on_non_array_errors() {
+        assert!(run_str("let x = 5\nx[0] = 9").is_err());
+    }
+
+    #[test]
+    fn push_appends_and_returns_new_length() {
+        assert_eq!(eval_int("let a = [1, 2]\npush(a, 3)").unwrap(), 3);
+    }
+
+    #[test]
+    fn push_mutates_the_array() {
+        assert_eq!(output_of("let a = [1, 2]\npush(a, 3)\nprint a"), "[1, 2, 3]");
+    }
+
+    #[test]
+    fn push_builds_an_array_in_a_loop() {
+        let src = "let a = []\nlet i = 1\nwhile i <= 3 {\npush(a, i * i)\ni = i + 1\n}\nprint a";
+        assert_eq!(output_of(src), "[1, 4, 9]");
+    }
+
+    #[test]
+    fn push_requires_a_variable_first_arg() {
+        assert!(run_str("push([1, 2], 3)").is_err());
+    }
+
+    #[test]
+    fn push_on_non_array_errors() {
+        assert!(run_str("let x = 5\npush(x, 1)").is_err());
     }
 }
 
