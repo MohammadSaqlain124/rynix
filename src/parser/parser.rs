@@ -87,15 +87,35 @@ impl Parser {
             return self.parse_return();
         }
 
-        // Lookahead: an identifier followed by "=" is an assignment.
+        // Lookahead: an identifier followed by "=" is a simple assignment.
         if let TokenKind::Identifier(_) = self.peek().kind {
             if self.peek_next().kind == TokenKind::Equals {
                 return self.parse_assignment();
             }
         }
 
-        // Otherwise it's a bare expression.
+        // Otherwise parse an expression. If it is an array element followed by
+        // "=", it is an element assignment; otherwise a bare expression.
         let expr = self.parse_expression()?;
+        if self.peek().kind == TokenKind::Equals {
+            self.advance(); // consume =
+            let value = self.parse_expression()?;
+            return match expr {
+                Expr::Index { target, index } => match *target {
+                    Expr::Identifier(name) => Ok(Stmt::IndexAssign {
+                        name,
+                        index: *index,
+                        value,
+                    }),
+                    _ => Err(
+                        "can only assign to a[i] where a is a variable (nested index assignment isn't supported yet)".to_string(),
+                    ),
+                },
+                _ => Err(
+                    "the left side of '=' must be a variable or an array element".to_string(),
+                ),
+            };
+        }
         Ok(Stmt::Expression(expr))
     }
 
