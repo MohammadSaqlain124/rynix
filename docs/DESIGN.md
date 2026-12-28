@@ -249,3 +249,10 @@ becomes a permanent regression test.
   variable or a single-level index; nested deferred). push(a, x) is a mutating
   special-form builtin: its first argument must be an array variable (values
   are copied, so it needs a named target), and it returns the new length.
+- 2026-12-28 — Newlines end statements. An operator, `[` or `(` at the start of
+  a line does not continue the previous line, unless inside ( ) or [ ]. Before
+  this, `let y = x` followed by `-3` was silently read as `x - 3`.
+- 2026-12-28 — Integer overflow is a runtime error, never a wrap or a crash.
+- 2026-12-28 — Recursion is capped at 2000 nested calls, and the interpreter
+  runs on a thread with a 512 MB stack so that the cap is always reached before
+  the real stack runs out.
