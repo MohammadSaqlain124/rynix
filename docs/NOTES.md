@@ -1985,3 +1985,78 @@ and prints a sorted array. That is the whole point of a compound type.
 ### Status
 Arrays are complete: build, read, assign, append, measure, compare. 193 passing
 tests (8 new). Rynix can now express real DSA-level programs.
+
+---
+
+## 34. Making Rynix hard to break
+
+Every test passed, yet a few small programs still crashed Rynix or gave wrong
+answers. Tests only cover the cases we thought of. So before v1.0 we went
+looking for the ones we had not.
+
+### Integer overflow
+
+An i64 cannot hold more than 9223372036854775807. In a debug build Rust panics
+when `a + b` goes past that, which killed the whole interpreter. (A release
+build is worse: it silently wraps around to a negative number.)
+
+Rust has a checked version of each operation that returns an Option:
+
+    a.checked_add(b)   // Some(sum), or None if it does not fit
+
+We turn None into the error "integer overflow". The less obvious cases are in
+negation, division and remainder. The smallest i64 has no positive partner, so
+`-m`, `m / -1` and `m % -1` all overflow when m is that number.
+
+### Newlines
+
+The lexer skips newlines, so the parser could not see where a line ended:
+
+    let y = x
+    -3              ~ was read as: let y = x - 3 ~
+
+That gives a wrong answer with no error, the worst kind of bug. Arrays made it
+easier to hit, because a line starting with `[` looked like an index.
+
+The rule now: a statement ends at the end of its line. An operator, `[` or `(`
+at the start of a line does not continue the line above. The expression carries
+on only inside ( ) or [ ], or when the line ends with an operator.
+
+    let total = a +
+        b                     ~ fine: the line ended with + ~
+    let total = (a
+        + b)                  ~ fine: inside brackets ~
+
+We did not need a newline token. Every token already stores its line, so the
+parser compares the current token's line with the previous token's line. It also
+counts open brackets, and ignores newlines while that count is above 0.
+
+One thing to watch: `+ b` on its own line is an error, but `- b` is legal,
+because it is a valid statement (negative b). Its value is just thrown away.
+
+### Recursion
+
+A tree-walking interpreter uses Rust's own call stack: one Rynix call becomes
+many nested Rust calls (exec_block, exec, eval, eval, ...). In a debug build
+with a 1 MB stack, the usual size on Windows, Rynix died after about 44 nested
+calls. A stack overflow is not an Err we can catch. It ends the process.
+
+The fix has two halves, and each needs the other:
+- main runs the interpreter on a thread with a 512 MB stack;
+- Env counts active calls, and at 2000 we return a normal error.
+
+The first try was a limit of 5000. Measuring a function with deeply nested
+blocks showed it using 501 MB of the 512, so we lowered it to 2000, which uses
+197 MB. Measure limits, do not guess them.
+
+The counter goes up in enter_call and down in leave_call. leave_call runs even
+when the body fails, so the REPL keeps working after runaway recursion.
+
+### Files
+- src/interpreter/eval.rs -- int_result, call_depth, MAX_CALL_DEPTH, STACK_SIZE.
+- src/parser/parser.rs -- nesting and at_line_start.
+- src/main.rs -- the interpreter thread.
+
+### Status
+205 passing tests (12 new). Still open before v1.0: print output that only
+appears at the end, and runtime errors with no line number.
