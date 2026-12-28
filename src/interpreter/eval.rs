@@ -1,6 +1,7 @@
 use crate::parser::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
 use std::fmt;
+use std::io::{self, Write};
 
 // A Rynix value: an integer, boolean, string, or function. This is the type
 // `eval` produces.
@@ -127,10 +128,12 @@ pub const STACK_SIZE: usize = 512 * 1024 * 1024;
 pub struct Env {
     scopes: Vec<HashMap<String, Value>>,
     functions: HashMap<String, FuncDef>,
-    // Printed lines go straight to the screen. Tests set `capture`, which
-    // collects them in `output` so they can be checked.
+    // Printed lines go to the screen and input comes from the keyboard. Tests
+    // set `capture`: then printed lines collect in `output`, and input takes
+    // its lines from `typed`.
     capture: bool,
     output: Vec<String>,
+    typed: Vec<String>,
     call_depth: usize, // how many function calls are currently active
 }
 
@@ -141,6 +144,7 @@ impl Env {
             functions: HashMap::new(),
             capture: false,
             output: Vec::new(),
+            typed: Vec::new(),
             call_depth: 0,
         }
     }
@@ -194,8 +198,13 @@ impl Env {
         Err(format!("cannot assign to undefined variable: {}", name))
     }
 
-    fn define_function(&mut self, name: &str, def: FuncDef) {
+    fn define_function(&mut self, name: &str, def: FuncDef) -> Result<(), String> {
+        // Builtins are checked first in a call, so this would never be called.
+        if BUILTINS.contains(&name) {
+            return Err(format!("cannot define '{}': it is a builtin function", name));
+        }
         self.functions.insert(name.to_string(), def);
+        Ok(())
     }
 
     fn get_function(&self, name: &str) -> Option<FuncDef> {
@@ -224,6 +233,28 @@ impl Env {
             self.output.push(line);
         } else {
             println!("{}", line);
+        }
+    }
+
+    // Show a prompt and read one line, without its line ending.
+    fn read_line(&mut self, prompt: &str) -> Result<String, String> {
+        let no_more = "input: there is no more input to read".to_string();
+        if self.capture {
+            self.output.push(prompt.to_string());
+            if self.typed.is_empty() {
+                return Err(no_more);
+            }
+            return Ok(self.typed.remove(0));
+        }
+
+        print!("{}", prompt);
+        io::stdout().flush().ok(); // no newline yet, so push the prompt out
+
+        let mut line = String::new();
+        match io::stdin().read_line(&mut line) {
+            Ok(0) => Err(no_more),
+            Ok(_) => Ok(line.trim_end_matches(['\r', '\n']).to_string()),
+            Err(err) => Err(format!("input: {}", err)),
         }
     }
 }
@@ -260,7 +291,7 @@ impl Session {
                         params: params.clone(),
                         body: body.clone(),
                     },
-                );
+                )?;
             }
         }
 
@@ -373,7 +404,7 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
                     params: params.clone(),
                     body: body.clone(),
                 },
-            );
+            )?;
             Ok(Flow::Normal(None))
         }
 
@@ -519,64 +550,10 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
         // run the body in a fresh scope with the parameters bound. A `return`
         // gives the call's value; falling off the end yields 0.
         Expr::Call { name, args } => {
-            // Builtin functions are provided by the language (implemented in
-            // Rust) and are checked BEFORE user-defined functions. The grammar
-            // already parsed this as a call, so a builtin needs no front-end
-            // support -- only this arm. `str(x)` turns any value into its text.
-            if name.as_str() == "str" {
-                if args.len() != 1 {
-                    return Err(format!("str expects 1 argument, got {}", args.len()));
-                }
-                let value = eval(&args[0], env)?;
-                return Ok(Value::Str(format!("{}", value)));
-            }
-
-            if name.as_str() == "len" {
-                if args.len() != 1 {
-                    return Err(format!("len expects 1 argument, got {}", args.len()));
-                }
-                let value = eval(&args[0], env)?;
-                match value {
-                    // Count characters, not bytes, so len matches what you see.
-                    Value::Str(s) => return Ok(Value::Int(s.chars().count() as i64)),
-                    Value::Array(items) => return Ok(Value::Int(items.len() as i64)),
-                    other => {
-                        return Err(format!(
-                            "len expects a string or array, found a {}",
-                            type_name(&other)
-                        ))
-                    }
-                }
-            }
-
-            if name.as_str() == "push" {
-                if args.len() != 2 {
-                    return Err(format!("push expects 2 arguments, got {}", args.len()));
-                }
-                // push mutates its FIRST argument, so that argument must be a
-                // plain array variable (not a temporary we would throw away).
-                let target = match &args[0] {
-                    Expr::Identifier(n) => n.clone(),
-                    _ => {
-                        return Err(
-                            "push's first argument must be an array variable".to_string(),
-                        )
-                    }
-                };
-                let value = eval(&args[1], env)?;
-                match env.get_mut(&target) {
-                    Some(Value::Array(items)) => {
-                        items.push(value);
-                        return Ok(Value::Int(items.len() as i64));
-                    }
-                    Some(other) => {
-                        return Err(format!(
-                            "push expects an array, found a {}",
-                            type_name(other)
-                        ))
-                    }
-                    None => return Err(format!("undefined variable: {}", target)),
-                }
+            // Builtins come first. They parse like any other call, so only the
+            // evaluator needs to know about them.
+            if BUILTINS.contains(&name.as_str()) {
+                return call_builtin(name, args, env);
             }
 
             // Resolve the call target. A variable of this name wins and must
@@ -622,6 +599,90 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             }
         }
     }
+}
+
+const BUILTINS: [&str; 5] = ["str", "int", "len", "push", "input"];
+
+// Run a builtin function: one the language provides, written in Rust.
+fn call_builtin(name: &str, args: &[Expr], env: &mut Env) -> Result<Value, String> {
+    match name {
+        // str(x): any value as text.
+        "str" => {
+            expect_args(name, args, 1)?;
+            let value = eval(&args[0], env)?;
+            Ok(Value::Str(format!("{}", value)))
+        }
+
+        // int(x): text to a number. Spaces around the number are fine.
+        "int" => {
+            expect_args(name, args, 1)?;
+            match eval(&args[0], env)? {
+                Value::Int(n) => Ok(Value::Int(n)),
+                Value::Str(s) => match s.trim().parse() {
+                    Ok(n) => Ok(Value::Int(n)),
+                    Err(_) => Err(format!("int cannot turn \"{}\" into a number", s)),
+                },
+                other => Err(format!(
+                    "int expects a string or number, found a {}",
+                    type_name(&other)
+                )),
+            }
+        }
+
+        // len(x): characters in a string (not bytes), or elements in an array.
+        "len" => {
+            expect_args(name, args, 1)?;
+            match eval(&args[0], env)? {
+                Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
+                Value::Array(items) => Ok(Value::Int(items.len() as i64)),
+                other => Err(format!(
+                    "len expects a string or array, found a {}",
+                    type_name(&other)
+                )),
+            }
+        }
+
+        // push(a, x): append in place and return the new length. It changes its
+        // first argument, so that must be a variable, not a temporary value.
+        "push" => {
+            expect_args(name, args, 2)?;
+            let target = match &args[0] {
+                Expr::Identifier(n) => n,
+                _ => return Err("push's first argument must be an array variable".to_string()),
+            };
+            let value = eval(&args[1], env)?;
+            match env.get_mut(target) {
+                Some(Value::Array(items)) => {
+                    items.push(value);
+                    Ok(Value::Int(items.len() as i64))
+                }
+                Some(other) => Err(format!("push expects an array, found a {}", type_name(other))),
+                None => Err(format!("undefined variable: {}", target)),
+            }
+        }
+
+        // input() or input(prompt): read a line. Always a string; use int().
+        "input" => {
+            if args.len() > 1 {
+                return Err(format!("input expects 0 or 1 arguments, got {}", args.len()));
+            }
+            let prompt = match args.first() {
+                Some(arg) => format!("{}", eval(arg, env)?),
+                None => String::new(),
+            };
+            Ok(Value::Str(env.read_line(&prompt)?))
+        }
+
+        _ => unreachable!("'{}' is in BUILTINS but not handled", name),
+    }
+}
+
+fn expect_args(name: &str, args: &[Expr], count: usize) -> Result<(), String> {
+    if args.len() == count {
+        return Ok(());
+    }
+    let word = if count == 1 { "argument" } else { "arguments" };
+    Err(format!("{} expects {} {}, got {}", name, count, word, args.len()))
 }
 
 #[cfg(test)]
@@ -1412,6 +1473,65 @@ mod tests {
             let out = s.run(&parse_program("g(7)")).unwrap();
             assert_eq!(out, Some(Value::Int(7)));
         });
+    }
+
+    // Run a program with these lines waiting to be read by input().
+    fn run_typing(source: &str, typed: &[&str]) -> Result<String, String> {
+        let mut s = capturing_session();
+        s.env.typed = typed.iter().map(|line| line.to_string()).collect();
+        s.run(&parse_program(source))?;
+        Ok(s.env.output.join("|"))
+    }
+
+    #[test]
+    fn input_returns_the_line_as_a_string() {
+        let out = run_typing("let n = input(\"Name? \")\nprint \"Hi \" + n", &["Sam"]);
+        assert_eq!(out.unwrap(), "Name? |Hi Sam");
+    }
+
+    #[test]
+    fn input_stays_a_string_even_for_digits() {
+        assert!(run_typing("print input() + 1", &["42"]).is_err());
+        assert_eq!(run_typing("print int(input()) + 1", &["42"]).unwrap(), "|43");
+    }
+
+    #[test]
+    fn input_reads_one_line_per_call() {
+        let out = run_typing("let a = input()\nlet b = input()\nprint b + a", &["x", "y"]);
+        assert_eq!(out.unwrap(), "||yx");
+    }
+
+    #[test]
+    fn input_without_any_input_left_errors() {
+        assert!(run_typing("input()", &[]).is_err());
+    }
+
+    #[test]
+    fn input_with_too_many_arguments_errors() {
+        assert!(run_typing("input(1, 2)", &["x"]).is_err());
+    }
+
+    #[test]
+    fn int_converts_text() {
+        assert_eq!(eval_int("int(\"42\")").unwrap(), 42);
+        assert_eq!(eval_int("int(\" -7 \")").unwrap(), -7);
+        assert_eq!(eval_int("int(5)").unwrap(), 5);
+    }
+
+    #[test]
+    fn int_rejects_what_is_not_a_whole_number() {
+        for bad in ["\"abc\"", "\"\"", "\"3.5\"", "\"99999999999999999999\"", "true", "[1]"] {
+            assert!(run_str(&format!("int({})", bad)).is_err(), "{}", bad);
+        }
+    }
+
+    #[test]
+    fn defining_a_function_named_like_a_builtin_errors() {
+        for name in BUILTINS {
+            assert!(run_str(&format!("fn {}(x) {{ return x }}", name)).is_err());
+            // It must still work as a call, so every name is handled.
+            assert!(run_str(&format!("{}(1, 2, 3)", name)).is_err());
+        }
     }
 }
 
