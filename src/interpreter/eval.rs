@@ -127,6 +127,9 @@ pub const STACK_SIZE: usize = 512 * 1024 * 1024;
 pub struct Env {
     scopes: Vec<HashMap<String, Value>>,
     functions: HashMap<String, FuncDef>,
+    // Printed lines go straight to the screen. Tests set `capture`, which
+    // collects them in `output` so they can be checked.
+    capture: bool,
     output: Vec<String>,
     call_depth: usize, // how many function calls are currently active
 }
@@ -136,6 +139,7 @@ impl Env {
         Env {
             scopes: vec![HashMap::new()], // one global scope to start
             functions: HashMap::new(),
+            capture: false,
             output: Vec::new(),
             call_depth: 0,
         }
@@ -216,7 +220,11 @@ impl Env {
     }
 
     fn print(&mut self, line: String) {
-        self.output.push(line);
+        if self.capture {
+            self.output.push(line);
+        } else {
+            println!("{}", line);
+        }
     }
 }
 
@@ -228,46 +236,9 @@ enum Flow {
     Return(Value),
 }
 
-// What running a program produces: the lines it printed, plus the value of
-// its last expression statement (if any). Collecting output rather than
-// printing directly keeps evaluation testable and lets output be redirected.
-#[derive(Debug, PartialEq)]
-pub struct Output {
-    pub printed: Vec<String>,
-    pub value: Option<Value>,
-}
-
-pub fn run(program: &Program) -> Result<Output, String> {
-    let mut env = Env::new();
-
-    // Hoist: register every top-level function first, so a call may appear
-    // before the definition and recursion / mutual recursion just work.
-    for stmt in program {
-        if let Stmt::Function { name, params, body } = stmt {
-            env.define_function(
-                name,
-                FuncDef {
-                    params: params.clone(),
-                    body: body.clone(),
-                },
-            );
-        }
-    }
-
-    let flow = exec_block(program, &mut env)?;
-    let value = match flow {
-        Flow::Normal(v) => v,
-        Flow::Return(v) => Some(v),
-    };
-    Ok(Output {
-        printed: env.output,
-        value,
-    })
-}
-
-// A persistent interactive session: one Env kept alive across inputs, so a
-// `let` or `fn` entered earlier is still available later. This is what the
-// REPL drives -- unlike `run`, which builds a fresh Env and discards it.
+// Runs programs in one Env that stays alive between them. A file is a single
+// run; the REPL calls run once per line, so an earlier `let` or `fn` is still
+// there later.
 pub struct Session {
     env: Env,
 }
@@ -277,11 +248,10 @@ impl Session {
         Session { env: Env::new() }
     }
 
-    // Evaluate one input (a parsed program, e.g. a REPL line) INTO the
-    // persistent environment, returning what it printed and its last value.
-    // Because the Env is reused across calls, state persists between inputs.
-    pub fn run(&mut self, program: &Program) -> Result<Output, String> {
-        // Hoist functions this input defines into the persistent registry.
+    // Run a program and return the value of its last expression, if any.
+    pub fn run(&mut self, program: &Program) -> Result<Option<Value>, String> {
+        // Hoist: register every top-level function first, so a call may appear
+        // before the definition and recursion / mutual recursion just work.
         for stmt in program {
             if let Stmt::Function { name, params, body } = stmt {
                 self.env.define_function(
@@ -294,19 +264,10 @@ impl Session {
             }
         }
 
-        // Start this input's output fresh: the Env persists across inputs, so
-        // we must not re-report what earlier inputs printed.
-        self.env.output.clear();
-
-        let flow = exec_block(program, &mut self.env)?;
-        let value = match flow {
-            Flow::Normal(v) => v,
-            Flow::Return(v) => Some(v),
-        };
-        Ok(Output {
-            printed: std::mem::take(&mut self.env.output),
-            value,
-        })
+        match exec_block(program, &mut self.env)? {
+            Flow::Normal(value) => Ok(value),
+            Flow::Return(value) => Ok(Some(value)),
+        }
     }
 }
 
@@ -669,12 +630,26 @@ mod tests {
     use crate::lexer::lexer::Lexer;
     use crate::parser::parser::Parser;
 
+    struct Output {
+        printed: Vec<String>,
+        value: Option<Value>,
+    }
+
+    // A session whose printed lines are collected instead of shown.
+    fn capturing_session() -> Session {
+        let mut s = Session::new();
+        s.env.capture = true;
+        s
+    }
+
     fn run_str(source: &str) -> Result<Output, String> {
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize()?;
         let mut parser = Parser::new(tokens);
         let program = parser.parse()?;
-        run(&program)
+        let mut s = capturing_session();
+        let value = s.run(&program)?;
+        Ok(Output { printed: s.env.output, value })
     }
 
     // Run a program expected to yield an integer value.
@@ -1188,7 +1163,7 @@ mod tests {
         let mut s = Session::new();
         s.run(&parse_program("let x = 5")).unwrap();
         let out = s.run(&parse_program("x + 1")).unwrap();
-        assert_eq!(out.value, Some(Value::Int(6)));
+        assert_eq!(out, Some(Value::Int(6)));
     }
 
     #[test]
@@ -1196,16 +1171,14 @@ mod tests {
         let mut s = Session::new();
         s.run(&parse_program("fn sq(n) { return n * n }")).unwrap();
         let out = s.run(&parse_program("sq(7)")).unwrap();
-        assert_eq!(out.value, Some(Value::Int(49)));
+        assert_eq!(out, Some(Value::Int(49)));
     }
 
     #[test]
-    fn session_reports_only_the_current_inputs_output() {
-        let mut s = Session::new();
-        let first = s.run(&parse_program("print 1")).unwrap();
-        assert_eq!(first.printed, vec!["1".to_string()]);
-        let second = s.run(&parse_program("print 2")).unwrap();
-        assert_eq!(second.printed, vec!["2".to_string()]);
+    fn output_before_an_error_is_kept() {
+        let mut s = capturing_session();
+        assert!(s.run(&parse_program("print 1\nprint 2\nprint 1 / 0")).is_err());
+        assert_eq!(s.env.output, vec!["1", "2"]);
     }
 
     #[test]
@@ -1214,16 +1187,16 @@ mod tests {
         s.run(&parse_program("let x = 10")).unwrap();
         assert!(s.run(&parse_program("x + true")).is_err());
         let out = s.run(&parse_program("x")).unwrap();
-        assert_eq!(out.value, Some(Value::Int(10)));
+        assert_eq!(out, Some(Value::Int(10)));
     }
 
     #[test]
     fn session_echoes_expression_value_but_not_statement() {
         let mut s = Session::new();
         let expr = s.run(&parse_program("2 + 3")).unwrap();
-        assert_eq!(expr.value, Some(Value::Int(5)));
+        assert_eq!(expr, Some(Value::Int(5)));
         let stmt = s.run(&parse_program("let y = 1")).unwrap();
-        assert_eq!(stmt.value, None);
+        assert_eq!(stmt, None);
     }
 
     #[test]
@@ -1437,7 +1410,7 @@ mod tests {
             assert!(s.run(&parse_program("f(0)")).is_err());
             s.run(&parse_program("fn g(n) { return n }")).unwrap();
             let out = s.run(&parse_program("g(7)")).unwrap();
-            assert_eq!(out.value, Some(Value::Int(7)));
+            assert_eq!(out, Some(Value::Int(7)));
         });
     }
 }
