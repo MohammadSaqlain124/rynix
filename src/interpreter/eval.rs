@@ -115,6 +115,12 @@ struct FuncDef {
     body: Vec<Stmt>,
 }
 
+// Each Rynix call uses real Rust stack, so runaway recursion would crash the
+// whole process. We stop at MAX_CALL_DEPTH with a normal error instead, and
+// main runs the interpreter on a thread whose stack is big enough to get there.
+pub const MAX_CALL_DEPTH: usize = 2000;
+pub const STACK_SIZE: usize = 512 * 1024 * 1024;
+
 // The interpreter state: a STACK of scopes for variables, a registry of named
 // functions, and the collected output. Blocks push/pop a scope; `let` defines
 // in the innermost one. Lookup and assignment search innermost -> outermost.
@@ -122,6 +128,7 @@ pub struct Env {
     scopes: Vec<HashMap<String, Value>>,
     functions: HashMap<String, FuncDef>,
     output: Vec<String>,
+    call_depth: usize, // how many function calls are currently active
 }
 
 impl Env {
@@ -130,6 +137,7 @@ impl Env {
             scopes: vec![HashMap::new()], // one global scope to start
             functions: HashMap::new(),
             output: Vec::new(),
+            call_depth: 0,
         }
     }
 
@@ -195,12 +203,14 @@ impl Env {
     // local scopes (keeping the global scope at index 0) and push a fresh
     // scope for the parameters. The caller's scopes are returned for later.
     fn enter_call(&mut self) -> Vec<HashMap<String, Value>> {
+        self.call_depth += 1;
         let caller_locals = self.scopes.split_off(1); // keep scopes[0] (global)
         self.scopes.push(HashMap::new()); // parameter scope
         caller_locals
     }
 
     fn leave_call(&mut self, caller_locals: Vec<HashMap<String, Value>>) {
+        self.call_depth -= 1;
         self.scopes.truncate(1); // drop the parameter scope (and any stragglers)
         self.scopes.extend(caller_locals); // restore the caller's locals
     }
@@ -632,6 +642,12 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             let mut arg_values = Vec::new();
             for a in args {
                 arg_values.push(eval(a, env)?);
+            }
+            if env.call_depth >= MAX_CALL_DEPTH {
+                return Err(format!(
+                    "too much recursion: '{}' went past {} nested calls",
+                    name, MAX_CALL_DEPTH
+                ));
             }
             let saved = env.enter_call();
             for (param, value) in func.params.iter().zip(arg_values) {
@@ -1390,6 +1406,39 @@ mod tests {
     #[test]
     fn largest_integer_still_works() {
         assert_eq!(eval_int("9223372036854775806 + 1").unwrap(), i64::MAX);
+    }
+
+    // Test threads have a small stack, so deep recursion needs its own thread.
+    fn on_big_stack(test: fn()) {
+        std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn(test)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
+    fn deep_recursion_works_up_to_the_limit() {
+        on_big_stack(|| {
+            let src = "fn f(n) { if n == 1 { return 1 }\nreturn 1 + f(n - 1) }\n";
+            assert_eq!(eval_int(&format!("{}f(2000)", src)).unwrap(), 2000);
+            assert!(run_str(&format!("{}f(2001)", src)).is_err());
+        });
+    }
+
+    #[test]
+    fn session_still_works_after_runaway_recursion() {
+        on_big_stack(|| {
+            let mut s = Session::new();
+            s.run(&parse_program("fn f(n) { return f(n + 1) }")).unwrap();
+            // Twice: the depth counter must go back to 0 after an error.
+            assert!(s.run(&parse_program("f(0)")).is_err());
+            assert!(s.run(&parse_program("f(0)")).is_err());
+            s.run(&parse_program("fn g(n) { return n }")).unwrap();
+            let out = s.run(&parse_program("g(7)")).unwrap();
+            assert_eq!(out.value, Some(Value::Int(7)));
+        });
     }
 }
 
