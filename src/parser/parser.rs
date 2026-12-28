@@ -16,17 +16,23 @@ use crate::lexer::token::{Token, TokenKind};
 //   unary      -> "-" unary | factor
 //   factor     -> NUMBER | IDENTIFIER | "true" | "false" | "(" expression ")"
 //
+// Newlines: a statement ends at the end of its line. An operator, "[" or "("
+// at the START of a line never continues the line above. Inside ( ) or [ ],
+// or after a line that ends with an operator, the expression carries on.
+//
 // Each rule is one function. A looser-binding operator lives in a HIGHER
 // rule and is built LAST, so comparison (loosest) sits above additive.
 
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    // How many ( and [ are currently open. Newlines only matter at 0.
+    nesting: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Parser {
-        Parser { tokens, pos: 0 }
+        Parser { tokens, pos: 0, nesting: 0 }
     }
 
     fn peek(&self) -> &Token {
@@ -46,10 +52,26 @@ impl Parser {
 
     fn advance(&mut self) -> Token {
         let token = self.tokens[self.pos].clone();
+        match token.kind {
+            TokenKind::LeftParen | TokenKind::LeftBracket => self.nesting += 1,
+            TokenKind::RightParen | TokenKind::RightBracket => {
+                // saturating: a stray ) must be a parse error, not a crash
+                self.nesting = self.nesting.saturating_sub(1);
+            }
+            _ => {}
+        }
         if self.pos < self.tokens.len() - 1 {
             self.pos += 1;
         }
         token
+    }
+
+    // True if the current token begins a new line and we are not inside
+    // brackets, so it cannot continue the expression on the line above.
+    fn at_line_start(&self) -> bool {
+        self.nesting == 0
+            && self.pos > 0
+            && self.peek().line > self.tokens[self.pos - 1].line
     }
 
     // program -> statement*
@@ -279,7 +301,7 @@ impl Parser {
     fn parse_comparison(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_additive()?;
 
-        loop {
+        while !self.at_line_start() {
             let op = match self.peek().kind {
                 TokenKind::Less => BinaryOp::Less,
                 TokenKind::LessEqual => BinaryOp::LessEqual,
@@ -305,7 +327,7 @@ impl Parser {
     fn parse_additive(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_term()?;
 
-        loop {
+        while !self.at_line_start() {
             let op = match self.peek().kind {
                 TokenKind::Plus => BinaryOp::Add,
                 TokenKind::Minus => BinaryOp::Subtract,
@@ -327,7 +349,7 @@ impl Parser {
     fn parse_term(&mut self) -> Result<Expr, String> {
         let mut left = self.parse_unary()?;
 
-        loop {
+        while !self.at_line_start() {
             let op = match self.peek().kind {
                 TokenKind::Star => BinaryOp::Multiply,
                 TokenKind::Slash => BinaryOp::Divide,
@@ -363,7 +385,7 @@ impl Parser {
     // postfix -> factor ("[" expression "]")*   (array indexing, chains left to right)
     fn parse_postfix(&mut self) -> Result<Expr, String> {
         let mut expr = self.parse_factor()?;
-        while self.peek().kind == TokenKind::LeftBracket {
+        while self.peek().kind == TokenKind::LeftBracket && !self.at_line_start() {
             self.advance(); // consume [
             let index = self.parse_expression()?;
             self.expect(TokenKind::RightBracket)?;
@@ -416,8 +438,8 @@ impl Parser {
             }
             TokenKind::Identifier(name) => {
                 self.advance();
-                // An identifier followed by "(" is a function call.
-                if self.peek().kind == TokenKind::LeftParen {
+                // An identifier followed by "(" on the same line is a call.
+                if self.peek().kind == TokenKind::LeftParen && !self.at_line_start() {
                     self.parse_call(name)
                 } else {
                     Ok(Expr::Identifier(name))
@@ -831,6 +853,45 @@ mod tests {
             }),
         });
         assert_eq!(stmt, expected);
+    }
+
+    #[test]
+    fn minus_on_a_new_line_starts_a_new_statement() {
+        assert_eq!(parse_str("let y = x\n-3").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn bracket_on_a_new_line_is_not_an_index() {
+        assert_eq!(parse_str("print x\n[1, 2]").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn paren_on_a_new_line_is_not_a_call() {
+        assert_eq!(parse_str("let y = f\n(1 + 2)").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn line_ending_with_an_operator_continues() {
+        assert_eq!(parse_one("1 +\n2"), parse_one("1 + 2"));
+    }
+
+    #[test]
+    fn newlines_are_ignored_inside_brackets() {
+        assert_eq!(parse_one("(1\n+ 2)"), parse_one("(1 + 2)"));
+        assert_eq!(parse_one("[1,\n2\n- 1]"), parse_one("[1, 2 - 1]"));
+        assert_eq!(parse_one("f(1\n+ 2,\n3)"), parse_one("f(1 + 2, 3)"));
+        assert_eq!(parse_one("a[i\n+ 1]"), parse_one("a[i + 1]"));
+    }
+
+    #[test]
+    fn leading_plus_on_a_new_line_is_an_error() {
+        assert!(parse_str("let y = x\n+ 3").is_err());
+    }
+
+    #[test]
+    fn stray_closing_paren_is_an_error_not_a_crash() {
+        assert!(parse_str("fn )").is_err());
+        assert!(parse_str(")").is_err());
     }
 }
 
