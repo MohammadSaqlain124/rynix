@@ -97,16 +97,26 @@
   arg must be an array variable; returns the new length. A bubble sort now runs
   in Rynix. 193 tests (8 new). Notes 33. Commits: one per file (3).
 
+### 2026-12-28 — crash and correctness fixes
+- Edge-case testing before v1.0 found real bugs; three fixed today.
+- Integer overflow is a runtime error (checked arithmetic), not a Rust panic.
+- Newlines end a statement: an operator, `[` or `(` at the start of a line no
+  longer continues the line above (except inside brackets).
+- Recursion: the interpreter runs on a 512 MB stack with a limit of 2000 nested
+  calls, so runaway recursion is an error instead of a crash.
+- 205 tests (12 new). Notes 34. Commits: one per file.
+
 ## Snapshot
-- Current version: v0.9.3 — a complete little programming language you can run
+- Current version: v0.9.4 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
   comparisons, if/else, while, print, block scoping, first-class functions with
   recursion, strings, mutable arrays, and str()/len()/push() builtins.
   Turing-complete.
 - Milestone: arrays are complete — literals, indexing, element assignment, and
-  push. Real algorithms now run (a bubble sort works). Next: input(), then a
-  v1.0 polish pass.
+  push. Real algorithms now run (a bubble sort works), and overflow, newlines
+  and deep recursion no longer crash or misparse. Next: immediate print and
+  input(), line numbers in runtime errors, then a v1.0 polish pass.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -138,8 +148,9 @@
   element assignment `a[i] = x`, `push(a, x)` (appends in place), `len`, and
   equality. Mutable — real algorithms (e.g. a bubble sort) run.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
-  variable/function, assign-to-undefined, type mismatch, wrong arg count).
-- 193 passing tests, no warnings. Repo pushed; one commit per file.
+  variable/function, assign-to-undefined, type mismatch, wrong arg count,
+  integer overflow, too much recursion).
+- 205 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/lexer/       — token.rs, lexer.rs, mod.rs
@@ -149,7 +160,7 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-33), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-34), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -205,7 +216,10 @@
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
 - print: a keyword; output collected into a buffer (testable, redirectable).
-- Functions: named (not first-class), hoisted; `return expr`, no-return -> 0;
+- Newlines: a statement ends at the end of its line, unless inside ( ) or [ ]
+  or when the line ends with an operator.
+- Integer overflow is a runtime error; it never wraps.
+- Functions: named (no anonymous functions yet), hoisted; `return expr`, no-return -> 0;
   `return` via a Flow signal; lexical call scoping (globals + params only).
 
 ## Known limitations
@@ -215,12 +229,20 @@
 - Numbers, booleans, strings, functions, and arrays (no floats or maps).
 - No nested element assignment (`m[0][1] = x`); indexing is array-only (no
   string indexing) and has no negative indices.
+- `print` output appears only when the program ends, so a runtime error loses
+  everything printed before it.
+- Runtime errors do not say which line they came from.
+- Types are checked at runtime; the static checking planned in DESIGN.md is not
+  built.
+- Recursion is limited to 2000 nested calls.
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
 ## Next milestone — road to v1.0 (target: end of January 2027)
 - Done: boolean equality, len(), arrays (complete — build, index, assign, push).
-- NEXT: input() builtin (read a line), so programs can take data.
+- Done: overflow, newline and recursion fixes.
+- NEXT: print immediately (not at the end), plus the input() builtin.
+- Then: line numbers in runtime errors.
 - Then: a v1.0 polish pass — a real example program (the bubble sort),
   README/DESIGN v1.0 writeup, a v1.0.0 git tag.
 - Deferred past v1.0: nested index assignment; closures + lambdas; string
