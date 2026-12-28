@@ -256,3 +256,10 @@ becomes a permanent regression test.
 - 2026-12-28 — Recursion is capped at 2000 nested calls, and the interpreter
   runs on a thread with a 512 MB stack so that the cap is always reached before
   the real stack runs out.
+- 2026-12-28 — `print` writes immediately. This replaces the earlier decision to
+  collect output and show it at the end, which lost everything on an error.
+- 2026-12-28 — input() always returns a string, and int() converts it. The type
+  of a value never depends on what the user typed. int() on bad text is an
+  error, not 0.
+- 2026-12-28 — Builtin names are reserved: defining a function called `len`,
+  `input` and so on is an error.
