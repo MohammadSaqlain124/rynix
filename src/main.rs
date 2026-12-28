@@ -2,15 +2,28 @@ mod interpreter;
 mod lexer;
 mod parser;
 
-use interpreter::eval::{run, Output, Session};
+use interpreter::eval::{run, Output, Session, STACK_SIZE};
 use lexer::lexer::Lexer;
 use parser::parser::Parser;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::process;
+use std::thread;
 
+// Recursion in Rynix uses Rust's own stack, and the default one (1 MB on
+// Windows) runs out after a few dozen calls. So do the work on a bigger one.
 fn main() {
+    let worker = thread::Builder::new()
+        .stack_size(STACK_SIZE)
+        .spawn(start)
+        .expect("could not start the interpreter thread");
+    if worker.join().is_err() {
+        process::exit(1); // an internal crash; Rust has already printed it
+    }
+}
+
+fn start() {
     // No file argument -> interactive REPL. One file argument -> run that file.
     let args: Vec<String> = env::args().collect();
     match args.len() {
