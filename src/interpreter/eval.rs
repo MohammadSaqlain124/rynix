@@ -69,6 +69,15 @@ fn as_bool(value: Value) -> Result<bool, String> {
     }
 }
 
+// Rust's checked_* operations return None when the answer does not fit in an
+// i64. Turn that into a normal Rynix error instead of crashing.
+fn int_result(result: Option<i64>) -> Result<Value, String> {
+    match result {
+        Some(n) => Ok(Value::Int(n)),
+        None => Err("integer overflow".to_string()),
+    }
+}
+
 // A human-readable name for a value's type, used in operator error messages.
 fn type_name(value: &Value) -> &'static str {
     match value {
@@ -467,7 +476,7 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
         Expr::Unary { op, operand } => {
             let value = eval(operand, env)?;
             match op {
-                UnaryOp::Negate => Ok(Value::Int(-as_int(value)?)),
+                UnaryOp::Negate => int_result(as_int(value)?.checked_neg()),
             }
         }
 
@@ -480,21 +489,21 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             let r = eval(right, env)?;
             match (op, l, r) {
                 // Arithmetic: numbers only.
-                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
-                (BinaryOp::Subtract, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),
-                (BinaryOp::Multiply, Value::Int(a), Value::Int(b)) => Ok(Value::Int(a * b)),
+                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => int_result(a.checked_add(b)),
+                (BinaryOp::Subtract, Value::Int(a), Value::Int(b)) => int_result(a.checked_sub(b)),
+                (BinaryOp::Multiply, Value::Int(a), Value::Int(b)) => int_result(a.checked_mul(b)),
                 (BinaryOp::Divide, Value::Int(a), Value::Int(b)) => {
                     if b == 0 {
                         Err("division by zero".to_string())
                     } else {
-                        Ok(Value::Int(a / b))
+                        int_result(a.checked_div(b))
                     }
                 }
                 (BinaryOp::Modulo, Value::Int(a), Value::Int(b)) => {
                     if b == 0 {
                         Err("modulo by zero".to_string())
                     } else {
-                        Ok(Value::Int(a % b))
+                        int_result(a.checked_rem(b))
                     }
                 }
 
@@ -1360,6 +1369,27 @@ mod tests {
     #[test]
     fn push_on_non_array_errors() {
         assert!(run_str("let x = 5\npush(x, 1)").is_err());
+    }
+
+    #[test]
+    fn overflow_is_an_error_not_a_crash() {
+        assert!(run_str("9223372036854775807 + 1").is_err());
+        assert!(run_str("-9223372036854775807 - 2").is_err());
+        assert!(run_str("9223372036854775807 * 2").is_err());
+    }
+
+    #[test]
+    fn smallest_integer_edge_cases_are_errors() {
+        // The smallest i64 has no positive counterpart, so these overflow too.
+        let min = "let m = -9223372036854775807 - 1\n";
+        assert!(run_str(&format!("{}-m", min)).is_err());
+        assert!(run_str(&format!("{}m / -1", min)).is_err());
+        assert!(run_str(&format!("{}m % -1", min)).is_err());
+    }
+
+    #[test]
+    fn largest_integer_still_works() {
+        assert_eq!(eval_int("9223372036854775806 + 1").unwrap(), i64::MAX);
     }
 }
 
