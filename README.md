@@ -11,8 +11,8 @@ complexity treated as a first-class concern.
 tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
-strings, mutable arrays, and `str()`/`len()`/`push()` builtins. Runs `.ryx`
-files or an interactive REPL.
+strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
+builtins. Runs `.ryx` files or an interactive REPL.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -25,7 +25,7 @@ cargo run -- examples/fib.ryx
 ```
 
 See the [`examples/`](examples/) folder for starter programs
-(`factorial.ryx`, `fib.ryx`, `sum.ryx`).
+(`factorial.ryx`, `fib.ryx`, `sum.ryx`, and `numbers.ryx`, which reads input).
 
 Or start the interactive REPL — run with no file argument:
 
