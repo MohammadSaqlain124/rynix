@@ -1,0 +1,27 @@
+~ Reads some numbers, then prints their total and the largest one ~
+
+let count = int(input("How many numbers? "))
+let nums = []
+while len(nums) < count {
+    push(nums, int(input("Number " + str(len(nums) + 1) + ": ")))
+}
+
+let total = 0
+let i = 0
+while i < count {
+    total = total + nums[i]
+    i = i + 1
+}
+print "Total: " + str(total)
+
+if count > 0 {
+    let largest = nums[0]
+    i = 1
+    while i < count {
+        if nums[i] > largest {
+            largest = nums[i]
+        }
+        i = i + 1
+    }
+    print "Largest: " + str(largest)
+}
