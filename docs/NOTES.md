@@ -2060,3 +2060,61 @@ when the body fails, so the REPL keeps working after runaway recursion.
 ### Status
 205 passing tests (12 new). Still open before v1.0: print output that only
 appears at the end, and runtime errors with no line number.
+
+---
+
+## 35. Talking to the user: print, input() and int()
+
+### print, right away
+
+print used to push each line into a buffer, and main showed the buffer when the
+program ended. Two things were wrong with that. A long program looked frozen,
+and a runtime error threw away everything printed before it. input() would also
+have been unusable, because its prompt would appear after the program ended.
+
+Now print writes to the screen at once. The buffer was there for a good reason,
+though: tests need to check what was printed. So Env has a `capture` flag, and
+only the tests turn it on.
+
+This also made `run` pointless. It was a near copy of Session::run, so it is
+gone, and files and REPL lines now go through the same code.
+
+### input() always returns a string
+
+    let name = input("Name? ")
+    let age = int(input("Age? "))
+
+If input() returned a number whenever the text looked like one, the type would
+depend on what the user typed. `input("Name? ") + "!"` would work for Sam and
+fail for 42. It is the same reasoning that made `"n = " + 5` an error:
+conversions should be visible in the code.
+
+Two details:
+
+- The prompt has no newline after it, and Rust holds such output back. We call
+  flush() so the prompt shows before the program starts waiting.
+- read_line keeps the line ending, which is \r\n on Windows. We remove it, or
+  every string would end in invisible characters.
+
+### int() refuses to guess
+
+int("42") is 42, and int(" 42 ") works too. int("abc") and int("3.5") are
+errors. Returning 0 would hide the mistake and give wrong answers later on.
+
+### Builtins got their own function
+
+There are now five: str, int, len, push and input. They used to be a row of
+`if` blocks inside eval. They now live in call_builtin, with one match arm each.
+
+A call checks builtins first, so `fn len(x) { ... }` was accepted and then never
+called. Defining a function with a builtin's name is now an error.
+
+### Files
+- src/interpreter/eval.rs -- capture and typed in Env, read_line, BUILTINS and
+  call_builtin.
+- src/main.rs -- files and REPL lines both use run_source.
+- examples/numbers.ryx -- reads numbers, prints the total and the largest.
+
+### Status
+213 passing tests (8 new). Still open before v1.0: runtime errors with no line
+number.
