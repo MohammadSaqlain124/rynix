@@ -2,7 +2,7 @@ mod interpreter;
 mod lexer;
 mod parser;
 
-use interpreter::eval::{run, Output, Session, STACK_SIZE};
+use interpreter::eval::{Session, Value, STACK_SIZE};
 use lexer::lexer::Lexer;
 use parser::parser::Parser;
 use std::env;
@@ -46,23 +46,18 @@ fn run_file(path: &str) {
             process::exit(1);
         }
     };
-    if let Err(message) = run_source(&source) {
+    if let Err(message) = run_source(&mut Session::new(), &source) {
         eprintln!("rynix: {}", message);
         process::exit(1);
     }
 }
 
-fn run_source(source: &str) -> Result<(), String> {
-    let mut lexer = Lexer::new(source);
-    let tokens = lexer.tokenize()?;
-    let mut parser = Parser::new(tokens);
-    let program = parser.parse()?;
-
-    let output = run(&program)?;
-    for line in &output.printed {
-        println!("{}", line);
-    }
-    Ok(())
+// Lex, parse and run some source. Both files and REPL lines come through here.
+// Returns the value of the last expression, which only the REPL shows.
+fn run_source(session: &mut Session, source: &str) -> Result<Option<Value>, String> {
+    let tokens = Lexer::new(source).tokenize()?;
+    let program = Parser::new(tokens).parse()?;
+    session.run(&program)
 }
 
 // The interactive Read-Eval-Print Loop. ONE Session (one Env) is kept alive
@@ -96,29 +91,10 @@ fn repl() {
             break;
         }
 
-        match eval_line(&mut session, trimmed) {
-            Ok(output) => print_result(&output),
+        match run_source(&mut session, trimmed) {
+            Ok(Some(value)) => println!("{}", value),
+            Ok(None) => {}
             Err(message) => eprintln!("rynix: {}", message),
         }
-    }
-}
-
-// Lex, parse, and evaluate one REPL line into the persistent session.
-fn eval_line(session: &mut Session, source: &str) -> Result<Output, String> {
-    let mut lexer = Lexer::new(source);
-    let tokens = lexer.tokenize()?;
-    let mut parser = Parser::new(tokens);
-    let program = parser.parse()?;
-    session.run(&program)
-}
-
-// Show a line's output: everything it printed, then its last expression value
-// (if any) echoed -- so typing `2 + 3` shows `5` without needing `print`.
-fn print_result(output: &Output) {
-    for line in &output.printed {
-        println!("{}", line);
-    }
-    if let Some(value) = &output.value {
-        println!("{}", value);
     }
 }
