@@ -1,4 +1,5 @@
 use super::token::{Token, TokenKind};
+use crate::error::{fail, Error, Pos};
 
 pub struct Lexer {
     chars: Vec<char>,
@@ -8,13 +9,25 @@ pub struct Lexer {
 }
 
 impl Lexer {
+    #[cfg(test)]
     pub fn new(source: &str) -> Lexer {
+        Lexer::starting_at(source, 1)
+    }
+
+    // The REPL numbers its inputs like the lines of one file, so each input
+    // has to start counting where the last one stopped.
+    pub fn starting_at(source: &str, line: usize) -> Lexer {
         Lexer {
             chars: source.chars().collect(),
             pos: 0,
-            line: 1,
+            line,
             column: 1,
         }
+    }
+
+    // Where the next character is.
+    fn here(&self) -> Pos {
+        Pos { line: self.line, column: self.column }
     }
 
     fn peek(&self) -> Option<char> {
@@ -44,10 +57,14 @@ impl Lexer {
         }
     }
 
-    pub fn tokenize(&mut self) -> Result<Vec<Token>, String> {
+    pub fn tokenize(&mut self) -> Result<Vec<Token>, Error> {
         let mut tokens = Vec::new();
+        // Just after the last token. Eof goes there, so "found the end of the
+        // input" points at real code and not at blank lines below it.
+        let mut end = self.here();
 
         while let Some(c) = self.peek() {
+            let count = tokens.len();
             if c.is_whitespace() {
                 self.advance();
             } else if c == '~' {
@@ -67,21 +84,21 @@ impl Lexer {
                 self.advance();
                 tokens.push(Token::new(kind, line, column));
             } else {
-                return Err(format!(
-                    "unexpected character '{}' at line {}, column {}",
-                    c, self.line, self.column
-                ));
+                return fail(self.here(), format!("unexpected character '{}'", c));
+            }
+            if tokens.len() > count {
+                end = self.here();
             }
         }
 
-        tokens.push(Token::new(TokenKind::Eof, self.line, self.column));
+        tokens.push(Token::new(TokenKind::Eof, end.line, end.column));
         Ok(tokens)
     }
 
     // Read an operator that may be one or two characters:
     //   =  ==   <  <=   >  >=   and  !=
     // A lone `!` is not a valid token yet, so it is an error.
-    fn read_operator(&mut self) -> Result<Token, String> {
+    fn read_operator(&mut self) -> Result<Token, Error> {
         let line = self.line;
         let column = self.column;
         let c = self.advance().unwrap(); // the first operator char
@@ -112,10 +129,7 @@ impl Lexer {
                 if self.match_char('=') {
                     TokenKind::BangEqual
                 } else {
-                    return Err(format!(
-                        "unexpected character '!' at line {}, column {}",
-                        line, column
-                    ));
+                    return fail(Pos { line, column }, "unexpected character '!'".to_string());
                 }
             }
             _ => unreachable!(),
@@ -128,9 +142,8 @@ impl Lexer {
     // The comment may span multiple lines. If the closing ~ is never
     // found, that's an error rather than silently eating the rest of
     // the file.
-    fn skip_comment(&mut self) -> Result<(), String> {
-        let start_line = self.line;
-        let start_column = self.column;
+    fn skip_comment(&mut self) -> Result<(), Error> {
+        let start = self.here();
         self.advance(); // consume the opening ~
 
         while let Some(c) = self.peek() {
@@ -141,10 +154,7 @@ impl Lexer {
             self.advance();
         }
 
-        Err(format!(
-            "unterminated comment starting at line {}, column {}",
-            start_line, start_column
-        ))
+        fail(start, "this comment is never closed with ~".to_string())
     }
 
     fn read_number(&mut self) -> Token {
@@ -168,9 +178,8 @@ impl Lexer {
     // consumed but not stored, and escapes are resolved HERE so later phases
     // see the real characters. A raw newline or end-of-input before the
     // closing quote is an error (use \n for a newline inside a string).
-    fn read_string(&mut self) -> Result<Token, String> {
-        let line = self.line;
-        let column = self.column;
+    fn read_string(&mut self) -> Result<Token, Error> {
+        let start = self.here();
         self.advance(); // consume the opening "
 
         let mut text = String::new();
@@ -178,32 +187,20 @@ impl Lexer {
             match c {
                 '"' => {
                     self.advance(); // consume the closing "
-                    return Ok(Token::new(TokenKind::Str(text), line, column));
+                    return Ok(Token::new(TokenKind::Str(text), start.line, start.column));
                 }
-                '\n' => {
-                    return Err(format!(
-                        "unterminated string starting at line {}, column {}",
-                        line, column
-                    ));
-                }
+                '\n' => break,
                 '\\' => {
-                    self.advance(); // consume the backslash
-                    let escaped = self.advance().ok_or_else(|| {
-                        format!(
-                            "unterminated string starting at line {}, column {}",
-                            line, column
-                        )
-                    })?;
-                    let real = match escaped {
-                        'n' => '\n',
-                        't' => '\t',
-                        '"' => '"',
-                        '\\' => '\\',
-                        other => {
-                            return Err(format!(
-                                "unknown escape sequence '\\{}' at line {}, column {}",
-                                other, self.line, self.column
-                            ));
+                    let backslash = self.here();
+                    self.advance();
+                    let real = match self.advance() {
+                        Some('n') => '\n',
+                        Some('t') => '\t',
+                        Some('"') => '"',
+                        Some('\\') => '\\',
+                        Some('\r' | '\n') | None => break,
+                        Some(other) => {
+                            return fail(backslash, format!("unknown escape sequence '\\{}'", other));
                         }
                     };
                     text.push(real);
@@ -215,10 +212,7 @@ impl Lexer {
             }
         }
 
-        Err(format!(
-            "unterminated string starting at line {}, column {}",
-            line, column
-        ))
+        fail(start, "this string is never closed with \"".to_string())
     }
 
     fn read_identifier_or_keyword(&mut self) -> Token {
@@ -502,6 +496,31 @@ mod tests {
         let mut lexer = Lexer::new("10 % 3");
         let tokens = lexer.tokenize().unwrap();
         assert_eq!(tokens[1].kind, TokenKind::Percent);
+    }
+
+    fn error_at(source: &str) -> (usize, usize) {
+        let pos = Lexer::new(source).tokenize().unwrap_err().pos;
+        (pos.line, pos.column)
+    }
+
+    #[test]
+    fn errors_point_at_the_exact_place() {
+        assert_eq!(error_at("let a = 1\nlet b = @"), (2, 9));
+        assert_eq!(error_at("print \"abc\nprint 1"), (1, 7)); // the opening quote
+        assert_eq!(error_at("\"ab\\qcd\""), (1, 4)); // the backslash
+        assert_eq!(error_at("1\n ~ no end"), (2, 2));
+    }
+
+    #[test]
+    fn eof_sits_right_after_the_last_token() {
+        let tokens = Lexer::new("1 +\n\n~ note ~\n").tokenize().unwrap();
+        assert_eq!(tokens[2], Token::new(TokenKind::Eof, 1, 4));
+    }
+
+    #[test]
+    fn a_repl_input_can_start_on_a_later_line() {
+        let tokens = Lexer::starting_at("x", 7).tokenize().unwrap();
+        assert_eq!(tokens[0].line, 7);
     }
 }
 
