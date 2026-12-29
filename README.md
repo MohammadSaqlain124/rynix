@@ -12,7 +12,8 @@ tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, boolea
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
-builtins. Runs `.ryx` files or an interactive REPL.
+builtins. Runs `.ryx` files or an interactive REPL. Errors show the exact line
+and column.
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the language design and
 [`docs/NOTES.md`](docs/NOTES.md) for the build journal.
 
@@ -64,6 +65,18 @@ print nums[1]              ~ 20 — arrays ~
 nums[0] = 99               ~ arrays are mutable ~
 push(nums, 40)             ~ append ~
 print nums                 ~ [99, 20, 30, 40] ~
+```
+
+## Errors
+
+Every error points at the exact spot:
+
+```
+error: index 3 out of bounds for array of length 3
+ --> marks.ryx:4:17
+  |
+4 |     print marks[i]
+  |                 ^
 ```
 
 ## Test
