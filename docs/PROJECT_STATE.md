@@ -115,8 +115,16 @@
   is an error (it used to be silently ignored).
 - 213 tests (8 new). Notes 35. Commits: one per file.
 
+### 2026-12-29 — errors with line, column and a caret
+- Every lexer, parser and runtime error now shows file:line:column, the source
+  line and a caret. New src/error.rs (Pos, Error, render).
+- Expr became a struct (kind + pos) around the old enum, now ExprKind.
+- Parser messages use real symbols: `expected ')', found 'print'`.
+- The REPL numbers its inputs, so an error can point into an earlier line.
+- 228 tests (15 new). Notes 36. Commits: one per file.
+
 ## Snapshot
-- Current version: v0.9.5 — a complete little programming language you can run
+- Current version: v0.9.6 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
   comparisons, if/else, while, print, block scoping, first-class functions with
@@ -125,7 +133,7 @@
 - Milestone: arrays are complete — literals, indexing, element assignment, and
   push. Real algorithms now run (a bubble sort works), and overflow, newlines
   and deep recursion no longer crash or misparse. Programs can read input.
-  Next: line numbers in runtime errors, then a v1.0 polish pass.
+  Errors point at the exact line and column. Next: the v1.0 polish pass.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -160,18 +168,20 @@
   equality. Mutable — real algorithms (e.g. a bubble sort) run.
 - Errors at every phase: lexer, parser, runtime (division by zero, undefined
   variable/function, assign-to-undefined, type mismatch, wrong arg count,
-  integer overflow, too much recursion).
-- 213 passing tests, no warnings. Repo pushed; one commit per file.
+  integer overflow, too much recursion). Each one shows file, line, column and
+  a caret under the exact spot.
+- 228 passing tests, no warnings. Repo pushed; one commit per file.
 
 ## Architecture
+- src/error.rs     — Pos, Error, and drawing an error with its caret
 - src/lexer/       — token.rs, lexer.rs, mod.rs
-- src/parser/      — ast.rs (Expr incl. Call; Stmt: Let/Assign/If/While/Print/
+- src/parser/      — ast.rs (Expr = ExprKind + position; Stmt: Let/Assign/If/While/Print/
                      Function/Return/Expression), parser.rs, mod.rs
 - src/interpreter/ — eval.rs (Value, Output, Flow, FuncDef, Env with a scope
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-35), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-36), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -231,6 +241,8 @@
 - Newlines: a statement ends at the end of its line, unless inside ( ) or [ ]
   or when the line ends with an operator.
 - Integer overflow is a runtime error; it never wraps.
+- Errors carry a position. Operators point at the operator, index errors at the
+  index, argument errors at the argument.
 - Functions: named (no anonymous functions yet), hoisted; `return expr`, no-return -> 0;
   `return` via a Flow signal; lexical call scoping (globals + params only).
 
@@ -241,7 +253,8 @@
 - Numbers, booleans, strings, functions, and arrays (no floats or maps).
 - No nested element assignment (`m[0][1] = x`); indexing is array-only (no
   string indexing) and has no negative indices.
-- Runtime errors do not say which line they came from.
+- Errors have no error codes or "did you mean" suggestions, and show only where
+  the failure happened, not the chain of calls that led there.
 - Types are checked at runtime; the static checking planned in DESIGN.md is not
   built.
 - Recursion is limited to 2000 nested calls.
@@ -252,10 +265,10 @@
 - Done: boolean equality, len(), arrays (complete — build, index, assign, push).
 - Done: overflow, newline and recursion fixes.
 - Done: immediate print, input(), int().
-- NEXT: line numbers in runtime errors.
-- Then: a v1.0 polish pass — a real example program (the bubble sort),
+- Done: errors with line, column and a caret.
+- NEXT: a v1.0 polish pass — a real example program (the bubble sort),
   README/DESIGN v1.0 writeup, a v1.0.0 git tag.
-- Deferred past v1.0: nested index assignment; closures + lambdas; string
+- Deferred past v1.0: error codes and suggestions; nested index assignment; closures + lambdas; string
   indexing; the bytecode-VM backend.
 
 ## Next task
