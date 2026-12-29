@@ -1,7 +1,9 @@
+mod error;
 mod interpreter;
 mod lexer;
 mod parser;
 
+use error::Error;
 use interpreter::eval::{Session, Value, STACK_SIZE};
 use lexer::lexer::Lexer;
 use parser::parser::Parser;
@@ -46,16 +48,16 @@ fn run_file(path: &str) {
             process::exit(1);
         }
     };
-    if let Err(message) = run_source(&mut Session::new(), &source) {
-        eprintln!("rynix: {}", message);
+    if let Err(error) = run_source(&mut Session::new(), &source, 1) {
+        eprintln!("{}", error.render(path, &source));
         process::exit(1);
     }
 }
 
 // Lex, parse and run some source. Both files and REPL lines come through here.
 // Returns the value of the last expression, which only the REPL shows.
-fn run_source(session: &mut Session, source: &str) -> Result<Option<Value>, String> {
-    let tokens = Lexer::new(source).tokenize()?;
+fn run_source(session: &mut Session, source: &str, line: usize) -> Result<Option<Value>, Error> {
+    let tokens = Lexer::starting_at(source, line).tokenize()?;
     let program = Parser::new(tokens).parse()?;
     session.run(&program)
 }
@@ -68,6 +70,11 @@ fn repl() {
     println!("Rynix REPL -- type `exit` (or Ctrl+Z then Enter) to quit.");
     let mut session = Session::new();
     let stdin = io::stdin();
+
+    // Everything typed so far, one input per line. An error can come from a
+    // function defined many inputs ago, so we need to be able to show that line.
+    let mut history = String::new();
+    let mut count = 0;
 
     loop {
         print!("rynix> ");
@@ -91,10 +98,14 @@ fn repl() {
             break;
         }
 
-        match run_source(&mut session, trimmed) {
+        history.push_str(trimmed);
+        history.push('\n');
+        count += 1;
+
+        match run_source(&mut session, trimmed, count) {
             Ok(Some(value)) => println!("{}", value),
             Ok(None) => {}
-            Err(message) => eprintln!("rynix: {}", message),
+            Err(error) => eprintln!("{}", error.render("repl", &history)),
         }
     }
 }
