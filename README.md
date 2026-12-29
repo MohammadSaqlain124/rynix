@@ -1,14 +1,14 @@
 # Rynix
 
-A statically-typed, diagnostics-first programming language with a
-hand-written compiler, written in Rust.
+A small programming language I am building from scratch in Rust, with a
+hand-written lexer, parser and interpreter and no external libraries.
 
-Rynix is designed to be a language you can write real algorithms in — up
-to DSA level — with best-in-class error messages and time/space
-complexity treated as a first-class concern.
+The aim is a language you can write real algorithms in, with clear error
+messages. Today it is an interpreter with strict types that are checked
+while the program runs. Static type checking and a bytecode compiler are
+planned, not built.
 
-**Status:** early development (v0.9) — a working, Turing-complete
-tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
+**Status:** early development (v0.9). A working tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
 comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
@@ -79,12 +79,40 @@ error: index 3 out of bounds for array of length 3
   |                 ^
 ```
 
+## How it works
+
+```
+source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
+```
+
+| Path | What is in it |
+|---|---|
+| `src/lexer/` | turns text into tokens |
+| `src/parser/` | turns tokens into a syntax tree |
+| `src/interpreter/` | walks the tree and runs it |
+| `src/error.rs` | positions, and drawing an error with its caret |
+| `src/main.rs` | the file runner and the REPL |
+
+## Known limits
+
+- No `for` loops, floats, maps or closures yet.
+- Arrays are copied when assigned or passed to a function, so a function
+  cannot change its caller's array.
+- An error shows where it happened, but not the chain of calls that led there.
+- Recursion stops at 2,000 nested calls.
+
 ## Test
 
 ```bash
 cargo test
 ```
 
+There are 228 unit tests.
+
+## Author
+
+Mohd Saqlain Hussain
+
 ## License
 
-MIT
+MIT, see [`LICENSE`](LICENSE).
