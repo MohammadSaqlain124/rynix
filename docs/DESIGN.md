@@ -1,19 +1,23 @@
 # Rynix — Language Design Document
 
 **Status:** Draft (living document)
-**Version:** 0.5.0
+**Language version:** 0.9.6
 **Author:** Mohd Saqlain Hussain (Sam)
+
+> **Goal and current state.** Sections 1 to 9 describe the language I am
+> aiming for. What exists today is a tree-walking interpreter with types
+> checked at runtime. Static type checking, the bytecode VM and the garbage
+> collector are not built yet. Section 15 records what has actually been done.
 
 ---
 
-## 1. What Rynix is
+## 1. What Rynix is meant to be
 
-Rynix is a statically-typed, imperative programming language with a
-hand-written, multi-phase compiler. It is designed to be a language you
-can actually *write algorithms in* — from basic programs up to
-data-structures-and-algorithms (DSA) level work — while giving
-best-in-class error messages and treating time/space complexity as a
-first-class concern.
+The goal for Rynix is a statically-typed, imperative programming language
+with a hand-written, multi-phase compiler. It should be a language you can
+actually *write algorithms in*, from basic programs up to
+data-structures-and-algorithms (DSA) level work, with clear error
+messages and attention to time and space complexity.
 
 Rynix is safety-flavoured (no null, explicit types, predictable
 behaviour) but garbage-collected. It sits closer to Go than to Rust on
@@ -26,8 +30,7 @@ In priority order, when values conflict:
 
 1. **Diagnostics first.** Error messages are a feature, not an
    afterthought. Every error points at the exact source span and, where
-   possible, suggests a fix. Target: better than the current gold
-   standard (rustc).
+   possible, suggests a fix. The model to follow is rustc.
 2. **Explicit over implicit.** The reader should not have to guess types
    or control flow. Clarity beats cleverness.
 3. **Predictable cost.** The language should not hide expensive
@@ -37,9 +40,9 @@ In priority order, when values conflict:
 
 ## 3. Distinguishing angle: complexity-awareness
 
-This is what makes Rynix more than "another student compiler":
+The idea I most want to explore:
 
-- The standard library documents the time and space complexity of every
+- The standard library will document the time and space complexity of every
   operation.
 - (Research goal, later) A linter that detects and *warns* about
   accidental super-linear patterns (e.g. an O(n²) built from nested
@@ -110,33 +113,37 @@ Rule: phases communicate ONLY through their defined data structures
 
 ## 10. Repository structure (grows with the project)
 
-Current (v0.1):
+Current:
 
     rynix/
     ├── Cargo.toml
     ├── README.md
-    ├── .gitignore
-    ├── docs/
-    │   └── DESIGN.md
+    ├── docs/           DESIGN.md, NOTES.md, PROJECT_STATE.md
+    ├── examples/       sample .ryx programs
     └── src/
-        └── main.rs
+        ├── main.rs         file runner and REPL
+        ├── error.rs        positions and error display
+        ├── lexer/          token.rs, lexer.rs
+        ├── parser/         ast.rs, parser.rs
+        └── interpreter/    eval.rs
 
-New directories (lexer/, parser/, ast/, semantic/, types/, ir/,
-backend/, runtime/, tests/, examples/, benchmarks/) are added only when
+New directories (semantic/, types/, ir/, backend/, runtime/, tests/,
+benchmarks/) are added only when
 the corresponding phase actually exists — never scaffolded ahead of time.
 
 ## 11. Roadmap
 
-- v0.1 — lexer
-- v0.2 — parser + AST (arithmetic)
-- v0.3 — tree-walk evaluation
-- v0.4 — variables, scoping
-- v0.5 — functions, recursion
-- v0.6 — type checker + great diagnostics
-- v0.7 — custom IR
-- v0.8 — bytecode VM
-- v0.9 — heap types + mark-sweep GC
-- v1.0 — usable language, real test corpus, docs
+Done, as of v0.9.6: lexer, parser, evaluation, variables and scoping,
+booleans, comparisons, `if` and `while`, functions and recursion, strings,
+modulo, a file runner, a REPL, arrays, basic input, and
+errors with line, column and a caret.
+
+- v1.0 — a real example program and updated docs
+- After v1.0 — error codes and suggestions, nested array assignment, closures, string indexing
+- Later — type checker, bytecode VM, garbage collector
+
+The order changed from the first plan: I put a usable interpreter first and
+moved the type checker and VM after v1.0.
 
 ## 12. Diagnostics standard
 
