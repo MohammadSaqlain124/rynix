@@ -3,8 +3,36 @@
 // Expressions PRODUCE a value. Statements DO something (an action).
 // They are separate types so the type system keeps them distinct.
 
+use crate::error::Pos;
+
+// An expression, plus where it is in the source so errors can point at it.
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub pos: Pos,
+}
+
+impl Expr {
+    // Where the expression begins. A binary operation's own position is its
+    // operator, which is not the start: in `i + 1` it is the +.
+    pub fn start(&self) -> Pos {
+        match &self.kind {
+            ExprKind::Binary { left, .. } => left.start(),
+            _ => self.pos,
+        }
+    }
+}
+
+// Two expressions are equal if they mean the same thing, wherever they were
+// written. Tests rely on this to compare trees.
+impl PartialEq for Expr {
+    fn eq(&self, other: &Expr) -> bool {
+        self.kind == other.kind
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
+pub enum ExprKind {
     // A number literal, e.g. 42. Stored as text so the AST stays
     // independent of how integers are represented (i64 vs bignum).
     Number(String),
@@ -58,13 +86,14 @@ pub enum Stmt {
 
     // `name = value` — REASSIGN an existing variable. Assigning to a
     // variable that was never declared is an error (checked at runtime).
-    Assign { name: String, value: Expr },
+    Assign { name: String, value: Expr, pos: Pos },
 
     // `name[index] = value` — assign into an array element in place.
     IndexAssign {
         name: String,
         index: Expr,
         value: Expr,
+        pos: Pos, // of the name
     },
 
     // if condition { then_block } else { else_block }  (else optional).
@@ -91,6 +120,7 @@ pub enum Stmt {
         name: String,
         params: Vec<String>,
         body: Vec<Stmt>,
+        pos: Pos, // of the name
     },
 
     // return expression — exit the current function with a value.
@@ -130,34 +160,40 @@ pub enum BinaryOp {
     NotEqual,     // !=
 }
 
+// Build a node by hand, for tests that do not care about positions.
+#[cfg(test)]
+pub fn node(kind: ExprKind) -> Expr {
+    Expr { kind, pos: Pos { line: 1, column: 1 } }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn number_expression() {
-        let expr = Expr::Number("42".to_string());
-        assert_eq!(expr, Expr::Number("42".to_string()));
+        let expr = node(ExprKind::Number("42".to_string()));
+        assert_eq!(expr, node(ExprKind::Number("42".to_string())));
     }
 
     #[test]
     fn bool_expression() {
-        let expr = Expr::Bool(true);
-        assert_eq!(expr, Expr::Bool(true));
+        let expr = node(ExprKind::Bool(true));
+        assert_eq!(expr, node(ExprKind::Bool(true)));
     }
 
     #[test]
     fn build_one_plus_two_by_hand() {
-        let expr = Expr::Binary {
-            left: Box::new(Expr::Number("1".to_string())),
+        let expr = node(ExprKind::Binary {
+            left: Box::new(node(ExprKind::Number("1".to_string()))),
             op: BinaryOp::Add,
-            right: Box::new(Expr::Number("2".to_string())),
-        };
+            right: Box::new(node(ExprKind::Number("2".to_string()))),
+        });
 
-        if let Expr::Binary { left, op, right } = expr {
-            assert_eq!(*left, Expr::Number("1".to_string()));
+        if let Expr { kind: ExprKind::Binary { left, op, right }, .. } = expr {
+            assert_eq!(*left, node(ExprKind::Number("1".to_string())));
             assert_eq!(op, BinaryOp::Add);
-            assert_eq!(*right, Expr::Number("2".to_string()));
+            assert_eq!(*right, node(ExprKind::Number("2".to_string())));
         } else {
             panic!("expected a Binary expression");
         }
@@ -165,19 +201,19 @@ mod tests {
 
     #[test]
     fn build_one_plus_two_times_three_by_hand() {
-        let expr = Expr::Binary {
-            left: Box::new(Expr::Number("1".to_string())),
+        let expr = node(ExprKind::Binary {
+            left: Box::new(node(ExprKind::Number("1".to_string()))),
             op: BinaryOp::Add,
-            right: Box::new(Expr::Binary {
-                left: Box::new(Expr::Number("2".to_string())),
+            right: Box::new(node(ExprKind::Binary {
+                left: Box::new(node(ExprKind::Number("2".to_string()))),
                 op: BinaryOp::Multiply,
-                right: Box::new(Expr::Number("3".to_string())),
-            }),
-        };
+                right: Box::new(node(ExprKind::Number("3".to_string()))),
+            })),
+        });
 
-        if let Expr::Binary { op, right, .. } = expr {
+        if let Expr { kind: ExprKind::Binary { op, right, .. }, .. } = expr {
             assert_eq!(op, BinaryOp::Add);
-            assert!(matches!(*right, Expr::Binary { op: BinaryOp::Multiply, .. }));
+            assert!(matches!(*right, Expr { kind: ExprKind::Binary { op: BinaryOp::Multiply, .. }, .. }));
         } else {
             panic!("expected a Binary expression at the top");
         }
@@ -185,14 +221,14 @@ mod tests {
 
     #[test]
     fn build_negation_by_hand() {
-        let expr = Expr::Unary {
+        let expr = node(ExprKind::Unary {
             op: UnaryOp::Negate,
-            operand: Box::new(Expr::Number("5".to_string())),
-        };
+            operand: Box::new(node(ExprKind::Number("5".to_string()))),
+        });
 
-        if let Expr::Unary { op, operand } = expr {
+        if let Expr { kind: ExprKind::Unary { op, operand }, .. } = expr {
             assert_eq!(op, UnaryOp::Negate);
-            assert_eq!(*operand, Expr::Number("5".to_string()));
+            assert_eq!(*operand, node(ExprKind::Number("5".to_string())));
         } else {
             panic!("expected a Unary expression");
         }
@@ -200,24 +236,24 @@ mod tests {
 
     #[test]
     fn build_comparison_by_hand() {
-        let expr = Expr::Binary {
-            left: Box::new(Expr::Number("3".to_string())),
+        let expr = node(ExprKind::Binary {
+            left: Box::new(node(ExprKind::Number("3".to_string()))),
             op: BinaryOp::Less,
-            right: Box::new(Expr::Number("5".to_string())),
-        };
-        assert!(matches!(expr, Expr::Binary { op: BinaryOp::Less, .. }));
+            right: Box::new(node(ExprKind::Number("5".to_string()))),
+        });
+        assert!(matches!(expr, Expr { kind: ExprKind::Binary { op: BinaryOp::Less, .. }, .. }));
     }
 
     #[test]
     fn build_let_statement_by_hand() {
         let stmt = Stmt::Let {
             name: "x".to_string(),
-            value: Expr::Number("5".to_string()),
+            value: node(ExprKind::Number("5".to_string())),
         };
 
         if let Stmt::Let { name, value } = stmt {
             assert_eq!(name, "x");
-            assert_eq!(value, Expr::Number("5".to_string()));
+            assert_eq!(value, node(ExprKind::Number("5".to_string())));
         } else {
             panic!("expected a Let statement");
         }
@@ -227,12 +263,13 @@ mod tests {
     fn build_assign_statement_by_hand() {
         let stmt = Stmt::Assign {
             name: "x".to_string(),
-            value: Expr::Number("10".to_string()),
+            value: node(ExprKind::Number("10".to_string())),
+            pos: Pos { line: 1, column: 1 },
         };
 
-        if let Stmt::Assign { name, value } = stmt {
+        if let Stmt::Assign { name, value, .. } = stmt {
             assert_eq!(name, "x");
-            assert_eq!(value, Expr::Number("10".to_string()));
+            assert_eq!(value, node(ExprKind::Number("10".to_string())));
         } else {
             panic!("expected an Assign statement");
         }
