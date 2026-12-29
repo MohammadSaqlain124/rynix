@@ -1,4 +1,5 @@
-use super::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
+use super::ast::{BinaryOp, Expr, ExprKind, Program, Stmt, UnaryOp};
+use crate::error::{fail, Error, Pos};
 use crate::lexer::token::{Token, TokenKind};
 
 // Grammar we are implementing:
@@ -75,7 +76,7 @@ impl Parser {
     }
 
     // program -> statement*
-    pub fn parse(&mut self) -> Result<Program, String> {
+    pub fn parse(&mut self) -> Result<Program, Error> {
         let mut statements = Vec::new();
         while self.peek().kind != TokenKind::Eof {
             statements.push(self.parse_statement()?);
@@ -84,7 +85,7 @@ impl Parser {
     }
 
     // statement -> let_statement | assignment | expression_statement
-    fn parse_statement(&mut self) -> Result<Stmt, String> {
+    fn parse_statement(&mut self) -> Result<Stmt, Error> {
         if self.peek().kind == TokenKind::Let {
             return self.parse_let_statement();
         }
@@ -122,18 +123,21 @@ impl Parser {
         if self.peek().kind == TokenKind::Equals {
             self.advance(); // consume =
             let value = self.parse_expression()?;
-            return match expr {
-                Expr::Index { target, index } => match *target {
-                    Expr::Identifier(name) => Ok(Stmt::IndexAssign {
+            return match expr.kind {
+                ExprKind::Index { target, index } => match target.kind {
+                    ExprKind::Identifier(name) => Ok(Stmt::IndexAssign {
                         name,
                         index: *index,
                         value,
+                        pos: target.pos,
                     }),
-                    _ => Err(
+                    _ => fail(
+                        target.pos,
                         "can only assign to a[i] where a is a variable (nested index assignment isn't supported yet)".to_string(),
                     ),
                 },
-                _ => Err(
+                _ => fail(
+                    expr.pos,
                     "the left side of '=' must be a variable or an array element".to_string(),
                 ),
             };
@@ -142,24 +146,10 @@ impl Parser {
     }
 
     // let_statement -> "let" IDENTIFIER "=" expression
-    fn parse_let_statement(&mut self) -> Result<Stmt, String> {
+    fn parse_let_statement(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "let"
 
-        let name = match self.peek().kind.clone() {
-            TokenKind::Identifier(name) => {
-                self.advance();
-                name
-            }
-            _ => {
-                return Err(format!(
-                    "expected a variable name after 'let', found {:?} at line {}, column {}",
-                    self.peek().kind,
-                    self.peek().line,
-                    self.peek().column
-                ));
-            }
-        };
-
+        let (name, _) = self.expect_name("a variable name after 'let'")?;
         self.expect(TokenKind::Equals)?;
         let value = self.parse_expression()?;
         Ok(Stmt::Let { name, value })
@@ -167,21 +157,15 @@ impl Parser {
 
     // assignment -> IDENTIFIER "=" expression
     // We already know (from lookahead) that this is an identifier then "=".
-    fn parse_assignment(&mut self) -> Result<Stmt, String> {
-        let name = match self.advance().kind {
-            TokenKind::Identifier(name) => name,
-            other => {
-                // Shouldn't happen given the lookahead, but stay honest.
-                return Err(format!("expected a variable name, found {:?}", other));
-            }
-        };
+    fn parse_assignment(&mut self) -> Result<Stmt, Error> {
+        let (name, pos) = self.expect_name("a variable name")?;
         self.expect(TokenKind::Equals)?;
         let value = self.parse_expression()?;
-        Ok(Stmt::Assign { name, value })
+        Ok(Stmt::Assign { name, value, pos })
     }
 
     // if_statement -> "if" expression block ("else" (if_statement | block))?
-    fn parse_if_statement(&mut self) -> Result<Stmt, String> {
+    fn parse_if_statement(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "if"
         let condition = self.parse_expression()?;
         let then_block = self.parse_block()?;
@@ -206,7 +190,7 @@ impl Parser {
     }
 
     // block -> "{" statement* "}"
-    fn parse_block(&mut self) -> Result<Vec<Stmt>, String> {
+    fn parse_block(&mut self) -> Result<Vec<Stmt>, Error> {
         self.expect(TokenKind::LeftBrace)?;
         let mut statements = Vec::new();
         while self.peek().kind != TokenKind::RightBrace
@@ -219,7 +203,7 @@ impl Parser {
     }
 
     // while_statement -> "while" expression block
-    fn parse_while_statement(&mut self) -> Result<Stmt, String> {
+    fn parse_while_statement(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "while"
         let condition = self.parse_expression()?;
         let body = self.parse_block()?;
@@ -227,31 +211,22 @@ impl Parser {
     }
 
     // print_statement -> "print" expression
-    fn parse_print_statement(&mut self) -> Result<Stmt, String> {
+    fn parse_print_statement(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "print"
         let value = self.parse_expression()?;
         Ok(Stmt::Print(value))
     }
 
     // function -> "fn" IDENTIFIER "(" (IDENT ("," IDENT)*)? ")" block
-    fn parse_function(&mut self) -> Result<Stmt, String> {
+    fn parse_function(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "fn"
-        let name = match self.advance().kind {
-            TokenKind::Identifier(name) => name,
-            other => {
-                return Err(format!("expected a function name after 'fn', found {:?}", other));
-            }
-        };
+        let (name, pos) = self.expect_name("a function name after 'fn'")?;
         self.expect(TokenKind::LeftParen)?;
         let mut params = Vec::new();
         if self.peek().kind != TokenKind::RightParen {
             loop {
-                match self.advance().kind {
-                    TokenKind::Identifier(p) => params.push(p),
-                    other => {
-                        return Err(format!("expected a parameter name, found {:?}", other));
-                    }
-                }
+                let (param, _) = self.expect_name("a parameter name")?;
+                params.push(param);
                 if self.peek().kind == TokenKind::Comma {
                     self.advance();
                 } else {
@@ -261,11 +236,11 @@ impl Parser {
         }
         self.expect(TokenKind::RightParen)?;
         let body = self.parse_block()?;
-        Ok(Stmt::Function { name, params, body })
+        Ok(Stmt::Function { name, params, body, pos })
     }
 
     // return -> "return" expression
-    fn parse_return(&mut self) -> Result<Stmt, String> {
+    fn parse_return(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "return"
         let value = self.parse_expression()?;
         Ok(Stmt::Return(value))
@@ -273,7 +248,7 @@ impl Parser {
 
     // call -> IDENTIFIER "(" (expression ("," expression)*)? ")"
     // The identifier has already been consumed by the caller.
-    fn parse_call(&mut self, name: String) -> Result<Expr, String> {
+    fn parse_call(&mut self, name: String, pos: Pos) -> Result<Expr, Error> {
         self.advance(); // consume "("
         let mut args = Vec::new();
         if self.peek().kind != TokenKind::RightParen {
@@ -287,18 +262,18 @@ impl Parser {
             }
         }
         self.expect(TokenKind::RightParen)?;
-        Ok(Expr::Call { name, args })
+        Ok(Expr { kind: ExprKind::Call { name, args }, pos })
     }
 
     // expression -> comparison  (the entry point is the loosest level)
-    fn parse_expression(&mut self) -> Result<Expr, String> {
+    fn parse_expression(&mut self) -> Result<Expr, Error> {
         self.parse_comparison()
     }
 
     // comparison -> additive (COMPARE_OP additive)*
     // Comparisons bind looser than + and -, so they sit above `additive`:
     // the arithmetic on each side is built first, then compared.
-    fn parse_comparison(&mut self) -> Result<Expr, String> {
+    fn parse_comparison(&mut self) -> Result<Expr, Error> {
         let mut left = self.parse_additive()?;
 
         while !self.at_line_start() {
@@ -311,20 +286,21 @@ impl Parser {
                 TokenKind::BangEqual => BinaryOp::NotEqual,
                 _ => break,
             };
-            self.advance();
+            let pos = self.advance().pos(); // point at the operator
             let right = self.parse_additive()?;
-            left = Expr::Binary {
+            let kind = ExprKind::Binary {
                 left: Box::new(left),
                 op,
                 right: Box::new(right),
             };
+            left = Expr { kind, pos };
         }
 
         Ok(left)
     }
 
     // additive -> term (("+" | "-") term)*
-    fn parse_additive(&mut self) -> Result<Expr, String> {
+    fn parse_additive(&mut self) -> Result<Expr, Error> {
         let mut left = self.parse_term()?;
 
         while !self.at_line_start() {
@@ -333,20 +309,21 @@ impl Parser {
                 TokenKind::Minus => BinaryOp::Subtract,
                 _ => break,
             };
-            self.advance();
+            let pos = self.advance().pos(); // point at the operator
             let right = self.parse_term()?;
-            left = Expr::Binary {
+            let kind = ExprKind::Binary {
                 left: Box::new(left),
                 op,
                 right: Box::new(right),
             };
+            left = Expr { kind, pos };
         }
 
         Ok(left)
     }
 
     // term -> unary (("*" | "/") unary)*
-    fn parse_term(&mut self) -> Result<Expr, String> {
+    fn parse_term(&mut self) -> Result<Expr, Error> {
         let mut left = self.parse_unary()?;
 
         while !self.at_line_start() {
@@ -356,67 +333,72 @@ impl Parser {
                 TokenKind::Percent => BinaryOp::Modulo,
                 _ => break,
             };
-            self.advance();
+            let pos = self.advance().pos(); // point at the operator
             let right = self.parse_unary()?;
-            left = Expr::Binary {
+            let kind = ExprKind::Binary {
                 left: Box::new(left),
                 op,
                 right: Box::new(right),
             };
+            left = Expr { kind, pos };
         }
 
         Ok(left)
     }
 
     // unary -> "-" unary | factor
-    fn parse_unary(&mut self) -> Result<Expr, String> {
+    fn parse_unary(&mut self) -> Result<Expr, Error> {
         if self.peek().kind == TokenKind::Minus {
-            self.advance();
+            let pos = self.advance().pos();
             let operand = self.parse_unary()?;
-            Ok(Expr::Unary {
+            let kind = ExprKind::Unary {
                 op: UnaryOp::Negate,
                 operand: Box::new(operand),
-            })
+            };
+            Ok(Expr { kind, pos })
         } else {
             self.parse_postfix()
         }
     }
 
     // postfix -> factor ("[" expression "]")*   (array indexing, chains left to right)
-    fn parse_postfix(&mut self) -> Result<Expr, String> {
+    fn parse_postfix(&mut self) -> Result<Expr, Error> {
         let mut expr = self.parse_factor()?;
         while self.peek().kind == TokenKind::LeftBracket && !self.at_line_start() {
             self.advance(); // consume [
             let index = self.parse_expression()?;
             self.expect(TokenKind::RightBracket)?;
-            expr = Expr::Index {
+            let pos = expr.start();
+            let kind = ExprKind::Index {
                 target: Box::new(expr),
                 index: Box::new(index),
             };
+            expr = Expr { kind, pos };
         }
         Ok(expr)
     }
 
     // factor -> NUMBER | STRING | array | IDENTIFIER | call | "true" | "false" | "(" expression ")"
-    fn parse_factor(&mut self) -> Result<Expr, String> {
+    fn parse_factor(&mut self) -> Result<Expr, Error> {
         let token = self.peek().clone();
+        let pos = token.pos();
 
-        match token.kind {
+        let kind = match token.kind {
             TokenKind::Integer(text) => {
                 self.advance();
-                Ok(Expr::Number(text))
+                ExprKind::Number(text)
             }
             TokenKind::True => {
                 self.advance();
-                Ok(Expr::Bool(true))
+                ExprKind::Bool(true)
             }
             TokenKind::False => {
                 self.advance();
-                Ok(Expr::Bool(false))
+                ExprKind::Bool(false)
             }
             TokenKind::Str(text) => {
                 self.advance();
-                Ok(Expr::Str(text))
+                ExprKind::Str(text)
             }
             TokenKind::LeftBracket => {
                 self.advance(); // consume [
@@ -434,42 +416,47 @@ impl Parser {
                     }
                 }
                 self.expect(TokenKind::RightBracket)?;
-                Ok(Expr::Array(elements))
+                ExprKind::Array(elements)
             }
             TokenKind::Identifier(name) => {
                 self.advance();
                 // An identifier followed by "(" on the same line is a call.
                 if self.peek().kind == TokenKind::LeftParen && !self.at_line_start() {
-                    self.parse_call(name)
-                } else {
-                    Ok(Expr::Identifier(name))
+                    return self.parse_call(name, pos);
                 }
+                ExprKind::Identifier(name)
             }
             TokenKind::LeftParen => {
                 self.advance();
                 let expr = self.parse_expression()?;
                 self.expect(TokenKind::RightParen)?;
-                Ok(expr)
+                return Ok(expr);
             }
-            _ => Err(format!(
-                "expected a number, string, array, name, boolean, or '(', found {:?} at line {}, column {}",
-                token.kind, token.line, token.column
-            )),
+            other => return fail(pos, format!("expected a value, found {}", other)),
+        };
+        Ok(Expr { kind, pos })
+    }
+
+    // Read a name and where it was, or fail saying what was `wanted` there.
+    fn expect_name(&mut self, wanted: &str) -> Result<(String, Pos), Error> {
+        let token = self.peek().clone();
+        let pos = token.pos();
+        match token.kind {
+            TokenKind::Identifier(name) => {
+                self.advance();
+                Ok((name, pos))
+            }
+            other => fail(pos, format!("expected {}, found {}", wanted, other)),
         }
     }
 
-    fn expect(&mut self, kind: TokenKind) -> Result<(), String> {
+    fn expect(&mut self, kind: TokenKind) -> Result<(), Error> {
         if self.peek().kind == kind {
             self.advance();
             Ok(())
         } else {
-            Err(format!(
-                "expected {:?}, found {:?} at line {}, column {}",
-                kind,
-                self.peek().kind,
-                self.peek().line,
-                self.peek().column
-            ))
+            let found = self.peek();
+            fail(found.pos(), format!("expected {}, found {}", kind, found.kind))
         }
     }
 }
@@ -477,9 +464,10 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::ast::node;
     use crate::lexer::lexer::Lexer;
 
-    fn parse_str(source: &str) -> Result<Program, String> {
+    fn parse_str(source: &str) -> Result<Program, Error> {
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize()?;
         let mut parser = Parser::new(tokens);
@@ -495,19 +483,19 @@ mod tests {
     #[test]
     fn single_number_is_expression_statement() {
         let stmt = parse_one("42");
-        assert_eq!(stmt, Stmt::Expression(Expr::Number("42".to_string())));
+        assert_eq!(stmt, Stmt::Expression(node(ExprKind::Number("42".to_string()))));
     }
 
     #[test]
     fn true_literal() {
         let stmt = parse_one("true");
-        assert_eq!(stmt, Stmt::Expression(Expr::Bool(true)));
+        assert_eq!(stmt, Stmt::Expression(node(ExprKind::Bool(true))));
     }
 
     #[test]
     fn false_literal() {
         let stmt = parse_one("false");
-        assert_eq!(stmt, Stmt::Expression(Expr::Bool(false)));
+        assert_eq!(stmt, Stmt::Expression(node(ExprKind::Bool(false))));
     }
 
     #[test]
@@ -515,11 +503,11 @@ mod tests {
         let stmt = parse_one("1 + 2");
         assert_eq!(
             stmt,
-            Stmt::Expression(Expr::Binary {
-                left: Box::new(Expr::Number("1".to_string())),
+            Stmt::Expression(node(ExprKind::Binary {
+                left: Box::new(node(ExprKind::Number("1".to_string()))),
                 op: BinaryOp::Add,
-                right: Box::new(Expr::Number("2".to_string())),
-            })
+                right: Box::new(node(ExprKind::Number("2".to_string()))),
+            }))
         );
     }
 
@@ -527,8 +515,8 @@ mod tests {
     fn precedence_multiply_binds_tighter() {
         let stmt = parse_one("1 + 2 * 3");
         match stmt {
-            Stmt::Expression(Expr::Binary { op: BinaryOp::Add, right, .. }) => {
-                assert!(matches!(*right, Expr::Binary { op: BinaryOp::Multiply, .. }));
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::Add, right, .. }, .. }) => {
+                assert!(matches!(*right, Expr { kind: ExprKind::Binary { op: BinaryOp::Multiply, .. }, .. }));
             }
             _ => panic!("expected + at the top with a * on the right"),
         }
@@ -538,8 +526,8 @@ mod tests {
     fn parentheses_override_precedence() {
         let stmt = parse_one("(1 + 2) * 3");
         match stmt {
-            Stmt::Expression(Expr::Binary { op: BinaryOp::Multiply, left, .. }) => {
-                assert!(matches!(*left, Expr::Binary { op: BinaryOp::Add, .. }));
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::Multiply, left, .. }, .. }) => {
+                assert!(matches!(*left, Expr { kind: ExprKind::Binary { op: BinaryOp::Add, .. }, .. }));
             }
             _ => panic!("expected * at the top with a + on the left"),
         }
@@ -549,8 +537,8 @@ mod tests {
     fn left_associativity() {
         let stmt = parse_one("1 - 2 - 3");
         match stmt {
-            Stmt::Expression(Expr::Binary { op: BinaryOp::Subtract, left, .. }) => {
-                assert!(matches!(*left, Expr::Binary { op: BinaryOp::Subtract, .. }));
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::Subtract, left, .. }, .. }) => {
+                assert!(matches!(*left, Expr { kind: ExprKind::Binary { op: BinaryOp::Subtract, .. }, .. }));
             }
             _ => panic!("expected left-associative subtraction"),
         }
@@ -561,17 +549,17 @@ mod tests {
         let stmt = parse_one("-5");
         assert_eq!(
             stmt,
-            Stmt::Expression(Expr::Unary {
+            Stmt::Expression(node(ExprKind::Unary {
                 op: UnaryOp::Negate,
-                operand: Box::new(Expr::Number("5".to_string())),
-            })
+                operand: Box::new(node(ExprKind::Number("5".to_string()))),
+            }))
         );
     }
 
     #[test]
     fn identifier_is_an_expression() {
         let stmt = parse_one("x");
-        assert_eq!(stmt, Stmt::Expression(Expr::Identifier("x".to_string())));
+        assert_eq!(stmt, Stmt::Expression(node(ExprKind::Identifier("x".to_string()))));
     }
 
     #[test]
@@ -579,11 +567,11 @@ mod tests {
         let stmt = parse_one("1 < 2");
         assert_eq!(
             stmt,
-            Stmt::Expression(Expr::Binary {
-                left: Box::new(Expr::Number("1".to_string())),
+            Stmt::Expression(node(ExprKind::Binary {
+                left: Box::new(node(ExprKind::Number("1".to_string()))),
                 op: BinaryOp::Less,
-                right: Box::new(Expr::Number("2".to_string())),
-            })
+                right: Box::new(node(ExprKind::Number("2".to_string()))),
+            }))
         );
     }
 
@@ -592,8 +580,8 @@ mod tests {
         // 1 + 2 < 3  must parse as  (1 + 2) < 3
         let stmt = parse_one("1 + 2 < 3");
         match stmt {
-            Stmt::Expression(Expr::Binary { op: BinaryOp::Less, left, .. }) => {
-                assert!(matches!(*left, Expr::Binary { op: BinaryOp::Add, .. }));
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::Less, left, .. }, .. }) => {
+                assert!(matches!(*left, Expr { kind: ExprKind::Binary { op: BinaryOp::Add, .. }, .. }));
             }
             _ => panic!("expected < at the top with a + on the left"),
         }
@@ -604,7 +592,7 @@ mod tests {
         let stmt = parse_one("x == 5");
         assert!(matches!(
             stmt,
-            Stmt::Expression(Expr::Binary { op: BinaryOp::Equal, .. })
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::Equal, .. }, .. })
         ));
     }
 
@@ -613,7 +601,7 @@ mod tests {
         let stmt = parse_one("3 != 4");
         assert!(matches!(
             stmt,
-            Stmt::Expression(Expr::Binary { op: BinaryOp::NotEqual, .. })
+            Stmt::Expression(Expr { kind: ExprKind::Binary { op: BinaryOp::NotEqual, .. }, .. })
         ));
     }
 
@@ -624,7 +612,7 @@ mod tests {
             stmt,
             Stmt::Let {
                 name: "x".to_string(),
-                value: Expr::Number("5".to_string()),
+                value: node(ExprKind::Number("5".to_string())),
             }
         );
     }
@@ -636,7 +624,7 @@ mod tests {
             stmt,
             Stmt::Let {
                 name: "b".to_string(),
-                value: Expr::Bool(true),
+                value: node(ExprKind::Bool(true)),
             }
         );
     }
@@ -647,7 +635,7 @@ mod tests {
         match stmt {
             Stmt::Let { name, value } => {
                 assert_eq!(name, "big");
-                assert!(matches!(value, Expr::Binary { op: BinaryOp::Greater, .. }));
+                assert!(matches!(value, Expr { kind: ExprKind::Binary { op: BinaryOp::Greater, .. }, .. }));
             }
             _ => panic!("expected a let statement"),
         }
@@ -660,7 +648,8 @@ mod tests {
             stmt,
             Stmt::Assign {
                 name: "x".to_string(),
-                value: Expr::Number("10".to_string()),
+                value: node(ExprKind::Number("10".to_string())),
+                pos: Pos { line: 1, column: 1 },
             }
         );
     }
@@ -669,9 +658,9 @@ mod tests {
     fn assignment_with_expression_value() {
         let stmt = parse_one("x = y + 1");
         match stmt {
-            Stmt::Assign { name, value } => {
+            Stmt::Assign { name, value, .. } => {
                 assert_eq!(name, "x");
-                assert!(matches!(value, Expr::Binary { op: BinaryOp::Add, .. }));
+                assert!(matches!(value, Expr { kind: ExprKind::Binary { op: BinaryOp::Add, .. }, .. }));
             }
             _ => panic!("expected an assignment"),
         }
@@ -680,13 +669,13 @@ mod tests {
     #[test]
     fn identifier_used_in_expression_is_not_assignment() {
         let stmt = parse_one("x + 2");
-        assert!(matches!(stmt, Stmt::Expression(Expr::Binary { .. })));
+        assert!(matches!(stmt, Stmt::Expression(Expr { kind: ExprKind::Binary { .. }, .. })));
     }
 
     #[test]
     fn bare_identifier_is_expression_not_assignment() {
         let stmt = parse_one("x");
-        assert!(matches!(stmt, Stmt::Expression(Expr::Identifier(_))));
+        assert!(matches!(stmt, Stmt::Expression(Expr { kind: ExprKind::Identifier(_), .. })));
     }
 
     #[test]
@@ -816,7 +805,7 @@ mod tests {
     fn call_parses_as_expression() {
         let stmt = parse_one("add(2, 3)");
         match stmt {
-            Stmt::Expression(Expr::Call { name, args }) => {
+            Stmt::Expression(Expr { kind: ExprKind::Call { name, args }, .. }) => {
                 assert_eq!(name, "add");
                 assert_eq!(args.len(), 2);
             }
@@ -828,7 +817,7 @@ mod tests {
     fn call_with_no_args_parses() {
         let stmt = parse_one("ping()");
         match stmt {
-            Stmt::Expression(Expr::Call { args, .. }) => assert!(args.is_empty()),
+            Stmt::Expression(Expr { kind: ExprKind::Call { args, .. }, .. }) => assert!(args.is_empty()),
             _ => panic!("expected a call expression"),
         }
     }
@@ -843,15 +832,15 @@ mod tests {
     fn modulo_binds_like_multiplication() {
         // 7 + 10 % 3  ->  7 + (10 % 3)
         let stmt = parse_one("7 + 10 % 3");
-        let expected = Stmt::Expression(Expr::Binary {
-            left: Box::new(Expr::Number("7".to_string())),
+        let expected = Stmt::Expression(node(ExprKind::Binary {
+            left: Box::new(node(ExprKind::Number("7".to_string()))),
             op: BinaryOp::Add,
-            right: Box::new(Expr::Binary {
-                left: Box::new(Expr::Number("10".to_string())),
+            right: Box::new(node(ExprKind::Binary {
+                left: Box::new(node(ExprKind::Number("10".to_string()))),
                 op: BinaryOp::Modulo,
-                right: Box::new(Expr::Number("3".to_string())),
-            }),
-        });
+                right: Box::new(node(ExprKind::Number("3".to_string()))),
+            })),
+        }));
         assert_eq!(stmt, expected);
     }
 
@@ -892,6 +881,39 @@ mod tests {
     fn stray_closing_paren_is_an_error_not_a_crash() {
         assert!(parse_str("fn )").is_err());
         assert!(parse_str(")").is_err());
+    }
+
+    // The message and position of the error this source gives.
+    fn error_of(source: &str) -> (String, usize, usize) {
+        let error = parse_str(source).unwrap_err();
+        (error.message, error.pos.line, error.pos.column)
+    }
+
+    #[test]
+    fn errors_name_tokens_the_way_the_user_typed_them() {
+        let (message, line, column) = error_of("print (1 + 2\nprint 3");
+        assert_eq!(message, "expected ')', found 'print'");
+        assert_eq!((line, column), (2, 1));
+    }
+
+    #[test]
+    fn error_at_the_end_points_after_the_last_token() {
+        let (message, line, column) = error_of("let x = 5 +\n\n");
+        assert_eq!(message, "expected a value, found the end of the input");
+        assert_eq!((line, column), (1, 12));
+    }
+
+    #[test]
+    fn missing_names_are_reported_where_they_should_be() {
+        assert_eq!(error_of("let 5 = 1").2, 5);
+        assert_eq!(error_of("fn (a) { }").2, 4);
+        assert_eq!(error_of("fn f(a, 1) { }").2, 9);
+    }
+
+    #[test]
+    fn bad_assignment_target_is_pointed_at() {
+        assert_eq!(error_of("print 1\n  5 = 2").1, 2);
+        assert_eq!(error_of("print 1\n  5 = 2").2, 3);
     }
 }
 
