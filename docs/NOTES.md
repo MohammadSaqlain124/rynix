@@ -2118,3 +2118,83 @@ called. Defining a function with a builtin's name is now an error.
 ### Status
 213 passing tests (8 new). Still open before v1.0: runtime errors with no line
 number.
+
+---
+
+## 36. Errors that point at the problem
+
+Before today a runtime error was only a sentence. Now every error, from any
+phase, shows the file, the line, the column and the exact spot:
+
+    error: index 3 out of bounds for array of length 3
+     --> marks.ryx:4:17
+      |
+    4 |     print marks[i]
+      |                 ^
+
+### Why the position was missing
+
+The lexer always knew the line and column of each token. The parser then built
+the tree and threw them away, so the evaluator had nothing to report. The
+information has to travel the whole way:
+
+    token (line, column)  ->  tree node (pos)  ->  error (message, pos)
+
+### One wrapper instead of many fields
+
+Expr used to be an enum. Adding a position to each of its variants would have
+meant the same field ten times. Instead the enum is now called ExprKind, and
+Expr is a small struct around it:
+
+    pub struct Expr {
+        pub kind: ExprKind,
+        pub pos: Pos,
+    }
+
+Two expressions compare equal when their kinds are equal, whatever their
+positions. That is why we wrote PartialEq by hand rather than deriving it: the
+parser tests compare trees, and where a tree was written should not matter.
+
+### Which spot to point at
+
+One expression can cover a whole line, so each error needs a decision:
+
+- `a / 0` points at the operator, because the operation is what failed.
+- `marks[i]` out of bounds points at the index, not at the array.
+- `len(5)` points at the argument. `len()` points at the call.
+- `if x + 1 { }` points at the start of the condition.
+- A missing token at the end points just after the last real token, not at the
+  blank lines below it.
+
+### Small helpers do not need to know
+
+as_int, as_bool and check_index still return a plain String error. They have no
+idea where they are in the program, and they should not. The caller knows, so
+the caller adds the position:
+
+    let i = at(index.start(), check_index(i, items.len()))?;
+
+The `?` operator then passes the full error up, as before.
+
+### Naming tokens the way the user typed them
+
+The parser used to print Rust's own names: "expected RightParen, found Print".
+Now it says "expected ')', found 'print'". TokenKind implements Display, the
+trait behind `{}`. `{:?}` uses Debug, which is meant for us, not for users.
+
+### Two details in the drawing
+
+- Tabs before the caret are kept as tabs. If they became single spaces, the
+  caret would drift left on any line indented with tabs.
+- In the REPL, a function typed on line 1 can fail on line 9. So the REPL keeps
+  everything typed so far and numbers it like the lines of one file.
+
+### Files
+- src/error.rs -- new: Pos, Error, fail, at and render.
+- src/lexer/token.rs -- pos() and Display. src/lexer/lexer.rs -- new errors.
+- src/parser/ast.rs -- Expr and ExprKind. src/parser/parser.rs -- fills in pos.
+- src/interpreter/eval.rs -- a position on every runtime error.
+- src/main.rs -- renders errors for files and for the REPL.
+
+### Status
+228 passing tests (15 new). All that is left before v1.0 is the polish pass.
