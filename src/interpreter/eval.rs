@@ -1,4 +1,5 @@
-use crate::parser::ast::{BinaryOp, Expr, Program, Stmt, UnaryOp};
+use crate::error::{at, fail, Error, Pos};
+use crate::parser::ast::{BinaryOp, Expr, ExprKind, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Write};
@@ -77,6 +78,15 @@ fn int_result(result: Option<i64>) -> Result<Value, String> {
         Some(n) => Ok(Value::Int(n)),
         None => Err("integer overflow".to_string()),
     }
+}
+
+// Turn an index into a position inside an array of this length.
+fn check_index(index: Value, len: usize) -> Result<usize, String> {
+    let i = as_int(index)?;
+    if i < 0 || i as usize >= len {
+        return Err(format!("index {} out of bounds for array of length {}", i, len));
+    }
+    Ok(i as usize)
 }
 
 // A human-readable name for a value's type, used in operator error messages.
@@ -280,18 +290,13 @@ impl Session {
     }
 
     // Run a program and return the value of its last expression, if any.
-    pub fn run(&mut self, program: &Program) -> Result<Option<Value>, String> {
+    pub fn run(&mut self, program: &Program) -> Result<Option<Value>, Error> {
         // Hoist: register every top-level function first, so a call may appear
         // before the definition and recursion / mutual recursion just work.
         for stmt in program {
-            if let Stmt::Function { name, params, body } = stmt {
-                self.env.define_function(
-                    name,
-                    FuncDef {
-                        params: params.clone(),
-                        body: body.clone(),
-                    },
-                )?;
+            if let Stmt::Function { name, params, body, pos } = stmt {
+                let def = FuncDef { params: params.clone(), body: body.clone() };
+                at(*pos, self.env.define_function(name, def))?;
             }
         }
 
@@ -304,7 +309,7 @@ impl Session {
 
 // Execute a list of statements. If one triggers a `return`, stop and
 // propagate it; otherwise return the value of the last expression statement.
-fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
+fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, Error> {
     let mut last_value = None;
     for stmt in statements {
         match exec(stmt, env)? {
@@ -316,14 +321,14 @@ fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
 }
 
 // Run a block in its own fresh scope, popping it even on error or return.
-fn exec_scoped_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, String> {
+fn exec_scoped_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, Error> {
     env.push_scope();
     let result = exec_block(statements, env);
     env.pop_scope();
     result
 }
 
-fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
+fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
     match stmt {
         Stmt::Let { name, value } => {
             let v = eval(value, env)?;
@@ -331,32 +336,25 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
             Ok(Flow::Normal(None))
         }
 
-        Stmt::Assign { name, value } => {
+        Stmt::Assign { name, value, pos } => {
             let v = eval(value, env)?;
-            env.assign(name, v)?;
+            at(*pos, env.assign(name, v))?;
             Ok(Flow::Normal(None))
         }
 
-        Stmt::IndexAssign { name, index, value } => {
+        Stmt::IndexAssign { name, index, value, pos } => {
             // Evaluate the index and the new value BEFORE borrowing the array
             // mutably (we cannot eval while holding the &mut).
-            let i = as_int(eval(index, env)?)?;
+            let i = eval(index, env)?;
             let v = eval(value, env)?;
             match env.get_mut(name) {
                 Some(Value::Array(items)) => {
-                    if i < 0 || i as usize >= items.len() {
-                        Err(format!(
-                            "index {} out of bounds for array of length {}",
-                            i,
-                            items.len()
-                        ))
-                    } else {
-                        items[i as usize] = v;
-                        Ok(Flow::Normal(None))
-                    }
+                    let i = at(index.start(), check_index(i, items.len()))?;
+                    items[i] = v;
+                    Ok(Flow::Normal(None))
                 }
-                Some(other) => Err(format!("cannot index a {}", type_name(other))),
-                None => Err(format!("cannot assign to undefined variable: {}", name)),
+                Some(other) => fail(*pos, format!("cannot index a {}", type_name(other))),
+                None => fail(*pos, format!("cannot assign to undefined variable: {}", name)),
             }
         }
 
@@ -365,7 +363,7 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
             then_block,
             else_block,
         } => {
-            let flow = if as_bool(eval(condition, env)?)? {
+            let flow = if check_condition(condition, env)? {
                 exec_scoped_block(then_block, env)?
             } else if let Some(else_statements) = else_block {
                 exec_scoped_block(else_statements, env)?
@@ -380,7 +378,7 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
         }
 
         Stmt::While { condition, body } => {
-            while as_bool(eval(condition, env)?)? {
+            while check_condition(condition, env)? {
                 match exec_scoped_block(body, env)? {
                     Flow::Return(v) => return Ok(Flow::Return(v)),
                     Flow::Normal(_) => {}
@@ -397,14 +395,9 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
 
         // Functions are hoisted in `run`; defining here too lets a definition
         // reached at runtime work (and harmlessly re-registers a hoisted one).
-        Stmt::Function { name, params, body } => {
-            env.define_function(
-                name,
-                FuncDef {
-                    params: params.clone(),
-                    body: body.clone(),
-                },
-            )?;
+        Stmt::Function { name, params, body, pos } => {
+            let def = FuncDef { params: params.clone(), body: body.clone() };
+            at(*pos, env.define_function(name, def))?;
             Ok(Flow::Normal(None))
         }
 
@@ -421,20 +414,26 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, String> {
     }
 }
 
+fn check_condition(condition: &Expr, env: &mut Env) -> Result<bool, Error> {
+    let value = eval(condition, env)?;
+    at(condition.start(), as_bool(value))
+}
+
 // Evaluate an expression to a value. Takes &mut Env because a function call
 // needs to push a scope and may print.
-pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
-    match expr {
-        Expr::Number(text) => text
-            .parse::<i64>()
-            .map(Value::Int)
-            .map_err(|_| format!("invalid integer literal: {}", text)),
+pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, Error> {
+    match &expr.kind {
+        // The lexer only lets digits through, so the one way to fail is size.
+        ExprKind::Number(text) => match text.parse::<i64>() {
+            Ok(n) => Ok(Value::Int(n)),
+            Err(_) => fail(expr.pos, format!("number too large: {}", text)),
+        },
 
-        Expr::Bool(b) => Ok(Value::Bool(*b)),
+        ExprKind::Bool(b) => Ok(Value::Bool(*b)),
 
-        Expr::Str(s) => Ok(Value::Str(s.clone())),
+        ExprKind::Str(s) => Ok(Value::Str(s.clone())),
 
-        Expr::Array(elements) => {
+        ExprKind::Array(elements) => {
             let mut values = Vec::new();
             for e in elements {
                 values.push(eval(e, env)?);
@@ -442,27 +441,19 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             Ok(Value::Array(values))
         }
 
-        Expr::Index { target, index } => {
+        ExprKind::Index { target, index } => {
             let target_val = eval(target, env)?;
             let index_val = eval(index, env)?;
             match target_val {
                 Value::Array(items) => {
-                    let i = as_int(index_val)?; // the index must be an integer
-                    if i < 0 || i as usize >= items.len() {
-                        Err(format!(
-                            "index {} out of bounds for array of length {}",
-                            i,
-                            items.len()
-                        ))
-                    } else {
-                        Ok(items[i as usize].clone())
-                    }
+                    let i = at(index.start(), check_index(index_val, items.len()))?;
+                    Ok(items[i].clone())
                 }
-                other => Err(format!("cannot index a {}", type_name(&other))),
+                other => fail(target.start(), format!("cannot index a {}", type_name(&other))),
             }
         }
 
-        Expr::Identifier(name) => {
+        ExprKind::Identifier(name) => {
             // A variable of this name wins. If there is no such variable but a
             // function by this name exists, the name evaluates to a first-class
             // function value -- which is what makes `let f = fib` work.
@@ -471,89 +462,29 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             } else if env.get_function(name).is_some() {
                 Ok(Value::Function(name.clone()))
             } else {
-                Err(format!("undefined variable: {}", name))
+                fail(expr.pos, format!("undefined variable: {}", name))
             }
         }
 
-        Expr::Unary { op, operand } => {
+        ExprKind::Unary { op, operand } => {
             let value = eval(operand, env)?;
-            match op {
-                UnaryOp::Negate => int_result(as_int(value)?.checked_neg()),
-            }
+            at(expr.pos, apply_unary(op, value))
         }
 
-        Expr::Binary { left, op, right } => {
-            // Evaluate both sides to VALUES first (not forced to int), then
-            // dispatch on the operator TOGETHER WITH the operand types. That
-            // is what lets `+` mean "add numbers" or "join strings" depending
-            // on what it is given: the operator decides which types it takes.
+        ExprKind::Binary { left, op, right } => {
             let l = eval(left, env)?;
             let r = eval(right, env)?;
-            match (op, l, r) {
-                // Arithmetic: numbers only.
-                (BinaryOp::Add, Value::Int(a), Value::Int(b)) => int_result(a.checked_add(b)),
-                (BinaryOp::Subtract, Value::Int(a), Value::Int(b)) => int_result(a.checked_sub(b)),
-                (BinaryOp::Multiply, Value::Int(a), Value::Int(b)) => int_result(a.checked_mul(b)),
-                (BinaryOp::Divide, Value::Int(a), Value::Int(b)) => {
-                    if b == 0 {
-                        Err("division by zero".to_string())
-                    } else {
-                        int_result(a.checked_div(b))
-                    }
-                }
-                (BinaryOp::Modulo, Value::Int(a), Value::Int(b)) => {
-                    if b == 0 {
-                        Err("modulo by zero".to_string())
-                    } else {
-                        int_result(a.checked_rem(b))
-                    }
-                }
-
-                // String concatenation: + joins two strings.
-                (BinaryOp::Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(a + &b)),
-
-                // Ordering: numbers compared numerically.
-                (BinaryOp::Less, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a < b)),
-                (BinaryOp::LessEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a <= b)),
-                (BinaryOp::Greater, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a > b)),
-                (BinaryOp::GreaterEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a >= b)),
-
-                // Ordering: strings compared lexicographically (by char code),
-                // so "Apple" < "banana" because 'A' (65) comes before 'b' (98).
-                (BinaryOp::Less, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a < b)),
-                (BinaryOp::LessEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a <= b)),
-                (BinaryOp::Greater, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a > b)),
-                (BinaryOp::GreaterEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a >= b)),
-
-                // Equality: both sides must be the same type.
-                (BinaryOp::Equal, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
-                (BinaryOp::Equal, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a == b)),
-                (BinaryOp::Equal, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
-                (BinaryOp::Equal, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a == b)),
-                (BinaryOp::NotEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
-                (BinaryOp::NotEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a != b)),
-                (BinaryOp::NotEqual, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
-                (BinaryOp::NotEqual, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a != b)),
-
-                // Anything else is a type error: the operator was given
-                // operand types it does not support (e.g. string + number).
-                (bad_op, a, b) => Err(format!(
-                    "operator {} cannot be applied to {} and {}",
-                    op_symbol(bad_op),
-                    type_name(&a),
-                    type_name(&b)
-                )),
-            }
+            at(expr.pos, apply_binary(op, l, r))
         }
 
         // A function call: evaluate the arguments in the CALLER's scope, then
         // run the body in a fresh scope with the parameters bound. A `return`
         // gives the call's value; falling off the end yields 0.
-        Expr::Call { name, args } => {
+        ExprKind::Call { name, args } => {
             // Builtins come first. They parse like any other call, so only the
             // evaluator needs to know about them.
             if BUILTINS.contains(&name.as_str()) {
-                return call_builtin(name, args, env);
+                return call_builtin(name, args, expr.pos, env);
             }
 
             // Resolve the call target. A variable of this name wins and must
@@ -563,29 +494,32 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
             // holding a function value -- the heart of first-class functions.
             let target = match env.get(name) {
                 Some(Value::Function(target)) => target,
-                Some(_) => return Err(format!("'{}' is not a function", name)),
+                Some(_) => return fail(expr.pos, format!("'{}' is not a function", name)),
                 None => name.clone(),
             };
-            let func = env
-                .get_function(&target)
-                .ok_or_else(|| format!("undefined function: {}", name))?;
+            let func = match env.get_function(&target) {
+                Some(func) => func,
+                None => return fail(expr.pos, format!("undefined function: {}", name)),
+            };
             if args.len() != func.params.len() {
-                return Err(format!(
+                let message = format!(
                     "function '{}' expects {} argument(s), got {}",
                     name,
                     func.params.len(),
                     args.len()
-                ));
+                );
+                return fail(expr.pos, message);
             }
             let mut arg_values = Vec::new();
             for a in args {
                 arg_values.push(eval(a, env)?);
             }
             if env.call_depth >= MAX_CALL_DEPTH {
-                return Err(format!(
+                let message = format!(
                     "too much recursion: '{}' went past {} nested calls",
                     name, MAX_CALL_DEPTH
-                ));
+                );
+                return fail(expr.pos, message);
             }
             let saved = env.enter_call();
             for (param, value) in func.params.iter().zip(arg_values) {
@@ -601,54 +535,125 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, String> {
     }
 }
 
+fn apply_unary(op: &UnaryOp, value: Value) -> Result<Value, String> {
+    match op {
+        UnaryOp::Negate => int_result(as_int(value)?.checked_neg()),
+    }
+}
+
+// Choose what to do from the operator TOGETHER WITH the operand types. That is
+// what lets `+` mean "add numbers" or "join strings" depending on what it gets.
+fn apply_binary(op: &BinaryOp, l: Value, r: Value) -> Result<Value, String> {
+    match (op, l, r) {
+        // Arithmetic: numbers only.
+        (BinaryOp::Add, Value::Int(a), Value::Int(b)) => int_result(a.checked_add(b)),
+        (BinaryOp::Subtract, Value::Int(a), Value::Int(b)) => int_result(a.checked_sub(b)),
+        (BinaryOp::Multiply, Value::Int(a), Value::Int(b)) => int_result(a.checked_mul(b)),
+        (BinaryOp::Divide, Value::Int(a), Value::Int(b)) => {
+            if b == 0 {
+                Err("division by zero".to_string())
+            } else {
+                int_result(a.checked_div(b))
+            }
+        }
+        (BinaryOp::Modulo, Value::Int(a), Value::Int(b)) => {
+            if b == 0 {
+                Err("modulo by zero".to_string())
+            } else {
+                int_result(a.checked_rem(b))
+            }
+        }
+
+        // String concatenation: + joins two strings.
+        (BinaryOp::Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(a + &b)),
+
+        // Ordering: numbers compared numerically.
+        (BinaryOp::Less, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a < b)),
+        (BinaryOp::LessEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a <= b)),
+        (BinaryOp::Greater, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a > b)),
+        (BinaryOp::GreaterEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a >= b)),
+
+        // Ordering: strings compared lexicographically (by char code),
+        // so "Apple" < "banana" because 'A' (65) comes before 'b' (98).
+        (BinaryOp::Less, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a < b)),
+        (BinaryOp::LessEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a <= b)),
+        (BinaryOp::Greater, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a > b)),
+        (BinaryOp::GreaterEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a >= b)),
+
+        // Equality: both sides must be the same type.
+        (BinaryOp::Equal, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a == b)),
+        (BinaryOp::Equal, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a == b)),
+        (BinaryOp::Equal, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a == b)),
+        (BinaryOp::Equal, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a == b)),
+        (BinaryOp::NotEqual, Value::Int(a), Value::Int(b)) => Ok(Value::Bool(a != b)),
+        (BinaryOp::NotEqual, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(a != b)),
+        (BinaryOp::NotEqual, Value::Bool(a), Value::Bool(b)) => Ok(Value::Bool(a != b)),
+        (BinaryOp::NotEqual, Value::Array(a), Value::Array(b)) => Ok(Value::Bool(a != b)),
+
+        // Anything else is a type error: the operator was given
+        // operand types it does not support (e.g. string + number).
+        (bad_op, a, b) => Err(format!(
+            "operator {} cannot be applied to {} and {}",
+            op_symbol(bad_op),
+            type_name(&a),
+            type_name(&b)
+        )),
+    }
+}
+
 const BUILTINS: [&str; 5] = ["str", "int", "len", "push", "input"];
 
 // Run a builtin function: one the language provides, written in Rust.
-fn call_builtin(name: &str, args: &[Expr], env: &mut Env) -> Result<Value, String> {
+// `pos` is where the call is; a wrong argument is reported at that argument.
+fn call_builtin(name: &str, args: &[Expr], pos: Pos, env: &mut Env) -> Result<Value, Error> {
+    let start = |i: usize| args[i].start();
     match name {
         // str(x): any value as text.
         "str" => {
-            expect_args(name, args, 1)?;
+            at(pos, expect_args(name, args, 1))?;
             let value = eval(&args[0], env)?;
             Ok(Value::Str(format!("{}", value)))
         }
 
         // int(x): text to a number. Spaces around the number are fine.
         "int" => {
-            expect_args(name, args, 1)?;
+            at(pos, expect_args(name, args, 1))?;
             match eval(&args[0], env)? {
                 Value::Int(n) => Ok(Value::Int(n)),
                 Value::Str(s) => match s.trim().parse() {
                     Ok(n) => Ok(Value::Int(n)),
-                    Err(_) => Err(format!("int cannot turn \"{}\" into a number", s)),
+                    Err(_) => fail(start(0), format!("int cannot turn \"{}\" into a number", s)),
                 },
-                other => Err(format!(
-                    "int expects a string or number, found a {}",
-                    type_name(&other)
-                )),
+                other => fail(
+                    start(0),
+                    format!("int expects a string or number, found a {}", type_name(&other)),
+                ),
             }
         }
 
         // len(x): characters in a string (not bytes), or elements in an array.
         "len" => {
-            expect_args(name, args, 1)?;
+            at(pos, expect_args(name, args, 1))?;
             match eval(&args[0], env)? {
                 Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
                 Value::Array(items) => Ok(Value::Int(items.len() as i64)),
-                other => Err(format!(
-                    "len expects a string or array, found a {}",
-                    type_name(&other)
-                )),
+                other => fail(
+                    start(0),
+                    format!("len expects a string or array, found a {}", type_name(&other)),
+                ),
             }
         }
 
         // push(a, x): append in place and return the new length. It changes its
         // first argument, so that must be a variable, not a temporary value.
         "push" => {
-            expect_args(name, args, 2)?;
-            let target = match &args[0] {
-                Expr::Identifier(n) => n,
-                _ => return Err("push's first argument must be an array variable".to_string()),
+            at(pos, expect_args(name, args, 2))?;
+            let target = match &args[0].kind {
+                ExprKind::Identifier(n) => n,
+                _ => {
+                    let message = "push's first argument must be an array variable";
+                    return fail(start(0), message.to_string());
+                }
             };
             let value = eval(&args[1], env)?;
             match env.get_mut(target) {
@@ -656,21 +661,23 @@ fn call_builtin(name: &str, args: &[Expr], env: &mut Env) -> Result<Value, Strin
                     items.push(value);
                     Ok(Value::Int(items.len() as i64))
                 }
-                Some(other) => Err(format!("push expects an array, found a {}", type_name(other))),
-                None => Err(format!("undefined variable: {}", target)),
+                Some(other) => {
+                    fail(start(0), format!("push expects an array, found a {}", type_name(other)))
+                }
+                None => fail(start(0), format!("undefined variable: {}", target)),
             }
         }
 
         // input() or input(prompt): read a line. Always a string; use int().
         "input" => {
             if args.len() > 1 {
-                return Err(format!("input expects 0 or 1 arguments, got {}", args.len()));
+                return fail(pos, format!("input expects 0 or 1 arguments, got {}", args.len()));
             }
             let prompt = match args.first() {
                 Some(arg) => format!("{}", eval(arg, env)?),
                 None => String::new(),
             };
-            Ok(Value::Str(env.read_line(&prompt)?))
+            Ok(Value::Str(at(pos, env.read_line(&prompt))?))
         }
 
         _ => unreachable!("'{}' is in BUILTINS but not handled", name),
@@ -703,7 +710,7 @@ mod tests {
         s
     }
 
-    fn run_str(source: &str) -> Result<Output, String> {
+    fn run_str(source: &str) -> Result<Output, Error> {
         let mut lexer = Lexer::new(source);
         let tokens = lexer.tokenize()?;
         let mut parser = Parser::new(tokens);
@@ -714,7 +721,7 @@ mod tests {
     }
 
     // Run a program expected to yield an integer value.
-    fn eval_int(source: &str) -> Result<i64, String> {
+    fn eval_int(source: &str) -> Result<i64, Error> {
         match run_str(source)?.value.expect("expected a value") {
             Value::Int(n) => Ok(n),
             Value::Bool(b) => panic!("expected an integer, got boolean {}", b),
@@ -1476,7 +1483,7 @@ mod tests {
     }
 
     // Run a program with these lines waiting to be read by input().
-    fn run_typing(source: &str, typed: &[&str]) -> Result<String, String> {
+    fn run_typing(source: &str, typed: &[&str]) -> Result<String, Error> {
         let mut s = capturing_session();
         s.env.typed = typed.iter().map(|line| line.to_string()).collect();
         s.run(&parse_program(source))?;
@@ -1532,6 +1539,51 @@ mod tests {
             // It must still work as a call, so every name is handled.
             assert!(run_str(&format!("{}(1, 2, 3)", name)).is_err());
         }
+    }
+
+    // Where the error in this source is reported.
+    fn error_at(source: &str) -> (usize, usize) {
+        let pos = match run_str(source) {
+            Ok(_) => panic!("expected an error from: {}", source),
+            Err(error) => error.pos,
+        };
+        (pos.line, pos.column)
+    }
+
+    #[test]
+    fn runtime_errors_point_at_the_exact_place() {
+        assert_eq!(error_at("let a = 6\nprint a / 0"), (2, 9)); // the operator
+        assert_eq!(error_at("print 1 + \"x\" * 2"), (1, 15)); // the inner one
+        assert_eq!(error_at("print 1 + missing"), (1, 11));
+        assert_eq!(error_at("missing = 1"), (1, 1));
+        assert_eq!(error_at("print -true"), (1, 7));
+        assert_eq!(error_at("print 99999999999999999999"), (1, 7));
+        assert_eq!(error_at("let x = 1\nif x + 1 { }"), (2, 4));
+        assert_eq!(error_at("while 1 { }"), (1, 7));
+    }
+
+    #[test]
+    fn index_errors_point_at_the_index() {
+        assert_eq!(error_at("let a = [1]\nprint a[0] + a[3 + 4]"), (2, 16));
+        assert_eq!(error_at("let a = [1]\na[5] = 2"), (2, 3));
+        assert_eq!(error_at("let x = 1\nprint x[0]"), (2, 7));
+        assert_eq!(error_at("let x = 1\nx[0] = 2"), (2, 1));
+    }
+
+    #[test]
+    fn call_errors_point_at_the_call_or_the_argument() {
+        assert_eq!(error_at("print 1 + nope(2)"), (1, 11));
+        assert_eq!(error_at("fn f(a) { }\nprint f()"), (2, 7));
+        assert_eq!(error_at("print len(5)"), (1, 11));
+        assert_eq!(error_at("print len()"), (1, 7));
+        assert_eq!(error_at("print int(\"abc\")"), (1, 11));
+        assert_eq!(error_at("push([1], 2)"), (1, 6));
+        assert_eq!(error_at("print 1\nfn len(x) { }"), (2, 4));
+    }
+
+    #[test]
+    fn an_error_inside_a_function_points_into_its_body() {
+        assert_eq!(error_at("fn half(n) {\n  return n / 0\n}\nprint half(4)"), (2, 12));
     }
 }
 
