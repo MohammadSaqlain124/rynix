@@ -263,3 +263,7 @@ becomes a permanent regression test.
   error, not 0.
 - 2026-12-28 — Builtin names are reserved: defining a function called `len`,
   `input` and so on is an error.
+- 2026-12-29 — Every error carries one position and is shown with file, line,
+  column, the source line and a caret (section 12). Positions live on a wrapper
+  struct, Expr { kind, pos }, and are ignored when comparing trees. Error codes,
+  spans and suggestions are deferred past v1.0.
