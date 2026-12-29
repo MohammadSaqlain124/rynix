@@ -1,6 +1,6 @@
 # Rynix — Project State
 
-## Session log
+## Work log
 
 ### 2026-08-29 — setup + scaffolding
 - Environment setup; clean project; design doc; README; banner.
@@ -270,6 +270,3 @@
   README/DESIGN v1.0 writeup, a v1.0.0 git tag.
 - Deferred past v1.0: error codes and suggestions; nested index assignment; closures + lambdas; string
   indexing; the bytecode-VM backend.
-
-## Next task
-- Decide, then build.
