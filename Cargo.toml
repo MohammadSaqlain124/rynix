@@ -2,7 +2,7 @@
 name = "rynix"
 version = "0.1.0"
 edition = "2021"
-description = "The Rynix programming language compiler"
+description = "The Rynix programming language interpreter"
 license = "MIT"
 
 [dependencies]
