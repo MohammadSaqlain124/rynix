@@ -1,3 +1,6 @@
+use crate::error::Pos;
+use std::fmt;
+
 // The kinds of tokens the lexer can produce.
 // Each variant is one category of "meaningful chunk" in Rynix source.
 // Some variants carry data (the actual number or name); most don't.
@@ -74,6 +77,53 @@ pub struct Token {
 impl Token {
     pub fn new(kind: TokenKind, line: usize, column: usize) -> Token {
         Token { kind, line, column }
+    }
+
+    pub fn pos(&self) -> Pos {
+        Pos { line: self.line, column: self.column }
+    }
+}
+
+// How a token is named in an error message: as the user typed it.
+impl fmt::Display for TokenKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            TokenKind::Integer(text) => text,
+            TokenKind::Identifier(name) => name,
+            TokenKind::Str(_) => return write!(f, "a string"),
+            TokenKind::Eof => return write!(f, "the end of the input"),
+            TokenKind::Let => "let",
+            TokenKind::Const => "const",
+            TokenKind::If => "if",
+            TokenKind::Else => "else",
+            TokenKind::While => "while",
+            TokenKind::For => "for",
+            TokenKind::Fn => "fn",
+            TokenKind::Return => "return",
+            TokenKind::True => "true",
+            TokenKind::False => "false",
+            TokenKind::Print => "print",
+            TokenKind::Plus => "+",
+            TokenKind::Minus => "-",
+            TokenKind::Star => "*",
+            TokenKind::Slash => "/",
+            TokenKind::Percent => "%",
+            TokenKind::Equals => "=",
+            TokenKind::EqualEqual => "==",
+            TokenKind::BangEqual => "!=",
+            TokenKind::Less => "<",
+            TokenKind::LessEqual => "<=",
+            TokenKind::Greater => ">",
+            TokenKind::GreaterEqual => ">=",
+            TokenKind::LeftParen => "(",
+            TokenKind::RightParen => ")",
+            TokenKind::LeftBracket => "[",
+            TokenKind::RightBracket => "]",
+            TokenKind::LeftBrace => "{",
+            TokenKind::RightBrace => "}",
+            TokenKind::Comma => ",",
+        };
+        write!(f, "'{}'", text)
     }
 }
 
