@@ -79,6 +79,16 @@ pub enum ExprKind {
 }
 
 // A statement performs an action. A program is a sequence of these.
+// What a `for` loop goes through.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Items {
+    // start..end — the numbers from start up to, but not including, end.
+    Range(Expr, Expr),
+
+    // Any other expression. It has to be an array when the program runs.
+    Each(Expr),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     // `let name = value` — DECLARE a new variable (create it).
@@ -109,6 +119,13 @@ pub enum Stmt {
     // condition (a boolean) stays true.
     While {
         condition: Expr,
+        body: Vec<Stmt>,
+    },
+
+    // for name in items { body } — run the body once per item.
+    For {
+        name: String,
+        items: Items,
         body: Vec<Stmt>,
     },
 
