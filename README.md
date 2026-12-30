@@ -8,8 +8,8 @@ messages. Today it is an interpreter with strict types that are checked
 while the program runs. Static type checking and a bytecode compiler are
 planned, not built.
 
-**Status:** version 1.0. A working tree-walking interpreter: arithmetic
-(incl. modulo), variables, mutation, booleans, comparisons, `if`/`else`, `while` and `for` loops, `print`, block scoping,
+**Status:** version 1.1. A working tree-walking interpreter: arithmetic
+(incl. modulo), variables, mutation, booleans, comparisons, `if`/`else`, `while` and `for` loops with `break` and `continue`, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
 builtins. Runs `.ryx` files or an interactive REPL. Errors show the exact line
@@ -26,7 +26,7 @@ cargo run -- examples/fib.ryx
 ```
 
 See the [`examples/`](examples/) folder for starter programs
-(`factorial.ryx`, `fib.ryx`, `sum.ryx`, `bubble_sort.ryx`, and `numbers.ryx`,
+(`factorial.ryx`, `fib.ryx`, `sum.ryx`, `bubble_sort.ryx`, `primes.ryx`, and `numbers.ryx`,
 which reads input).
 
 Or start the interactive REPL — run with no file argument:
@@ -71,6 +71,7 @@ for i in 0..3 {            ~ 0, 1, 2: the end is not included ~
     print i
 }
 for x in nums {            ~ or go through an array ~
+    if x == 30 { break }   ~ leave the loop early ~
     print x
 }
 ```
@@ -103,7 +104,7 @@ source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
 
 ## Known limits
 
-- No floats, maps or closures yet, and no `break` or `continue`.
+- No floats, maps or closures yet.
 - Arrays are copied when assigned or passed to a function, so a function
   cannot change its caller's array.
 - An error shows where it happened, but not the chain of calls that led there.
@@ -115,7 +116,7 @@ source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
 cargo test
 ```
 
-There are 246 unit tests, plus 8 tests that run the real program on real files,
+There are 255 unit tests, plus 9 tests that run the real program on real files,
 including everything in `examples/`.
 
 ## Author
