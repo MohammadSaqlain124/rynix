@@ -2198,3 +2198,67 @@ trait behind `{}`. `{:?}` uses Debug, which is meant for us, not for users.
 
 ### Status
 228 passing tests (15 new). All that is left before v1.0 is the polish pass.
+
+---
+
+## 37. Version 1.0
+
+### Trying to break it first
+
+Unit tests check what we thought of. A bug hunt looks for what we did not, so
+before the release about 35 strange programs went through Rynix. Three findings
+were worth fixing:
+
+- **An invisible character.** Some Windows editors put a byte order mark (BOM)
+  at the start of a file. It cannot be seen, so the error said "unexpected
+  character" and pointed at nothing. run_file now removes it.
+- **`fn f(a, a)` was accepted.** The second value silently replaced the first.
+  It is now an error that points at the second `a`.
+- **`for` gave a confusing error.** The lexer has always reserved `for` and
+  `const`, but the parser has no rule for them, so it said "expected a value,
+  found 'for'". Now it says "'for' is reserved but not supported yet".
+
+One problem stays, written down as a known limit: a single expression with
+about 200,000 chained operators still crashes. Each operator is one level deeper
+in the tree, and eval recurses once per level. Nobody writes that by hand, but
+"known and written down" is different from "unknown".
+
+### Unit tests and end-to-end tests
+
+Every test so far called Rust functions inside the crate. None of them checked
+main.rs: reading a file, the exit code, or what goes to stderr.
+
+Cargo treats files in tests/ differently. Each one is a separate program that
+only sees the finished result. tests/examples.rs uses that to run the real rynix
+binary on real files:
+
+    Command::new(env!("CARGO_BIN_EXE_rynix"))
+
+Cargo fills in that path at compile time, after building the program. The tests
+run every example and check its output, so an example can no longer break
+without us noticing.
+
+### What 1.0 means
+
+It does not mean finished. It means that what is there works, is tested, and is
+described honestly, including what is missing.
+
+### The road here
+
+    source -> lexer -> tokens -> parser -> tree -> interpreter -> output
+
+- Lexer: characters become tokens, and each token knows its position.
+- Parser: one function per precedence level, so the grammar decides what binds
+  tighter.
+- Interpreter: walks the tree. Types decide what an operator does, a stack of
+  scopes holds variables, and a Flow signal carries `return` out of loops.
+- Errors: positions travel from the token to the tree to the message.
+
+### Files
+- src/main.rs -- ignores a BOM.
+- src/parser/parser.rs -- repeated parameters, reserved words.
+- tests/examples.rs -- new, end-to-end tests.
+- examples/bubble_sort.ryx -- new.
+
+### Status
+238 passing tests (10 new). Version 1.0.0.
