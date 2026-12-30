@@ -2327,3 +2327,79 @@ the pop, and in the REPL the loop variable would still exist on the next line.
 
 ### Status
 254 passing tests (16 new). Next: `break` and `continue`.
+
+---
+
+## 39. break and continue
+
+`break` leaves the innermost loop. `continue` skips to its next round.
+
+### Two more signals
+
+`return` already had to travel out of nested blocks, and it did so as a value of
+the Flow enum. `break` and `continue` travel the same way. They only stop
+earlier:
+
+    enum Flow {
+        Normal(Option<Value>),
+        Return(Value),      // stops at the call
+        Break,              // stops at the nearest loop
+        Continue,           // stops at the nearest loop
+    }
+
+An `if` passes on anything that is not Normal. That matters, because `break` is
+nearly always inside an `if`. The loop is where the signal ends:
+
+    match result? {
+        Flow::Return(v) => return Ok(Flow::Return(v)),
+        Flow::Break => break,
+        Flow::Normal(_) | Flow::Continue => {}
+    }
+
+`continue` needs no code of its own in the loop. The block has already stopped
+early, so all that is left is to start the next round. Scopes need nothing new
+either, since every block pops its own scope on the way out.
+
+### Catching a misplaced break before running
+
+The parser counts how many loops it is inside. `break` with a count of 0 is an
+error, even in code that would never run. Like the repeated parameter
+check, it is about what a program means rather than how it is written. A type
+checker does the same kind of work on a larger scale.
+
+One case is easy to miss:
+
+    while true {
+        fn f() { break }
+    }
+
+The `break` is inside the loop on the page, but f can be called from anywhere.
+So parse_function sets the count to 0 for its body and puts the old value back
+afterwards. std::mem::replace does both in one step: it stores the new value
+and returns the old one.
+
+### unreachable!
+
+Session::run and the call code can never receive a Break, because the parser
+stops it. Rust still wants every case handled, so those arms say unreachable!.
+It documents the promise, and would fail loudly if the parser ever broke it.
+
+### A trap for users
+
+    while i < 10 {
+        if i == 5 { continue }
+        i = i + 1
+    }
+
+This never ends. `continue` skips `i = i + 1` as well, so i stays 5. A `for`
+loop does not have this problem, because it moves on by itself.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs -- the two keywords.
+- src/parser/ast.rs -- Stmt::Break and Stmt::Continue.
+- src/parser/parser.rs -- counts loops.
+- src/interpreter/eval.rs -- the two Flow signals.
+- examples/primes.ryx -- new.
+
+### Status
+264 passing tests (10 new). Version 1.1.0. Next: closures and lambdas.
