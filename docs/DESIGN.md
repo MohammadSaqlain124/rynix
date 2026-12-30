@@ -1,7 +1,7 @@
 # Rynix — Language Design Document
 
 **Status:** Draft (living document)
-**Language version:** 0.9.6
+**Language version:** 1.0.0
 **Author:** Mohd Saqlain Hussain (Sam)
 
 > **Goal and current state.** Sections 1 to 9 describe the language I am
@@ -133,13 +133,12 @@ the corresponding phase actually exists — never scaffolded ahead of time.
 
 ## 11. Roadmap
 
-Done, as of v0.9.6: lexer, parser, evaluation, variables and scoping,
+Done, as of v1.0: lexer, parser, evaluation, variables and scoping,
 booleans, comparisons, `if` and `while`, functions and recursion, strings,
 modulo, a file runner, a REPL, arrays, basic input, and
 errors with line, column and a caret.
 
-- v1.0 — a real example program and updated docs
-- After v1.0 — error codes and suggestions, nested array assignment, closures, string indexing
+- After v1.0 — `for` loops and `const`, error codes and suggestions, nested array assignment, closures, string indexing
 - Later — type checker, bytecode VM, garbage collector
 
 The order changed from the first plan: I put a usable interpreter first and
@@ -274,3 +273,6 @@ becomes a permanent regression test.
   column, the source line and a caret (section 12). Positions live on a wrapper
   struct, Expr { kind, pos }, and are ignored when comparing trees. Error codes,
   spans and suggestions are deferred past v1.0.
+- 2026-12-30 — Version 1.0. Two parameters of one function cannot share a name.
+  `for` and `const` are reserved and say so when used. A byte order mark at the
+  start of a file is ignored.
