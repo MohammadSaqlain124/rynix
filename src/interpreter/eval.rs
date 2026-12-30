@@ -1,5 +1,5 @@
 use crate::error::{at, fail, Error, Pos};
-use crate::parser::ast::{BinaryOp, Expr, ExprKind, Program, Stmt, UnaryOp};
+use crate::parser::ast::{BinaryOp, Expr, ExprKind, Items, Program, Stmt, UnaryOp};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Write};
@@ -377,6 +377,26 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
             }
         }
 
+        // What to loop over is worked out once, before the first round. So an
+        // array is a copy, and changing the original does not affect the loop.
+        Stmt::For { name, items, body } => match items {
+            Items::Range(start, end) => {
+                let first = eval_int_at(start, env)?;
+                let last = eval_int_at(end, env)?;
+                exec_for(name, (first..last).map(Value::Int), body, env)
+            }
+            Items::Each(expr) => match eval(expr, env)? {
+                Value::Array(values) => exec_for(name, values.into_iter(), body, env),
+                other => {
+                    let message = format!(
+                        "for needs a range or an array, found a {}",
+                        type_name(&other)
+                    );
+                    fail(expr.start(), message)
+                }
+            },
+        },
+
         Stmt::While { condition, body } => {
             while check_condition(condition, env)? {
                 match exec_scoped_block(body, env)? {
@@ -412,6 +432,31 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
             Ok(Flow::Normal(Some(v)))
         }
     }
+}
+
+// Run a loop body once per value. Each round gets its own scope holding the
+// loop variable, so the variable is gone when the loop ends.
+fn exec_for(
+    name: &str,
+    values: impl Iterator<Item = Value>,
+    body: &[Stmt],
+    env: &mut Env,
+) -> Result<Flow, Error> {
+    for value in values {
+        env.push_scope();
+        env.define(name, value);
+        let result = exec_block(body, env);
+        env.pop_scope();
+        if let Flow::Return(v) = result? {
+            return Ok(Flow::Return(v));
+        }
+    }
+    Ok(Flow::Normal(None))
+}
+
+fn eval_int_at(expr: &Expr, env: &mut Env) -> Result<i64, Error> {
+    let value = eval(expr, env)?;
+    at(expr.start(), as_int(value))
 }
 
 fn check_condition(condition: &Expr, env: &mut Env) -> Result<bool, Error> {
@@ -1585,5 +1630,71 @@ mod tests {
     fn an_error_inside_a_function_points_into_its_body() {
         assert_eq!(error_at("fn half(n) {\n  return n / 0\n}\nprint half(4)"), (2, 12));
     }
-}
 
+    #[test]
+    fn for_counts_through_a_range_without_the_end() {
+        assert_eq!(output_of("for i in 0..4 { print i }"), "0\n1\n2\n3");
+        assert_eq!(output_of("let n = 3\nfor i in n - 1..n + 1 { print i }"), "2\n3");
+    }
+
+    #[test]
+    fn for_goes_through_an_array() {
+        assert_eq!(output_of("for x in [5, \"a\", true] { print x }"), "5\na\ntrue");
+    }
+
+    #[test]
+    fn empty_and_backwards_ranges_do_nothing() {
+        assert_eq!(output_of("for i in 3..3 { print i }\nfor i in 5..0 { print i }"), "");
+        assert_eq!(output_of("for x in [] { print x }"), "");
+    }
+
+    #[test]
+    fn a_range_does_not_build_a_list() {
+        // This would need far too much memory if every number were stored first.
+        let source = "fn f() { for i in 0..9000000000000000000 { return i }\n return 1 }\nf()";
+        assert_eq!(eval_int(source).unwrap(), 0);
+    }
+
+    #[test]
+    fn for_uses_a_copy_of_the_array() {
+        let source = "let a = [1, 2]\nfor x in a { push(a, x) }\nprint a";
+        assert_eq!(output_of(source), "[1, 2, 1, 2]");
+    }
+
+    #[test]
+    fn loop_variable_is_local_to_the_loop() {
+        assert_eq!(output_of("let i = 9\nfor i in 0..2 { }\nprint i"), "9");
+        assert_eq!(error_at("for i in 0..2 { }\nprint i"), (2, 7));
+    }
+
+    #[test]
+    fn changing_the_loop_variable_does_not_change_the_count() {
+        assert_eq!(output_of("for i in 0..3 { i = i + 10\nprint i }"), "10\n11\n12");
+    }
+
+    #[test]
+    fn nested_for_loops() {
+        let source = "for i in 0..3 { for j in 0..i { print str(i) + str(j) } }";
+        assert_eq!(output_of(source), "10\n20\n21");
+    }
+
+    #[test]
+    fn return_leaves_a_for_loop() {
+        let source = "fn find(a, x) { for i in 0..len(a) { if a[i] == x { return i } }\nreturn -1 }\nfind([4, 7, 9], 7)";
+        assert_eq!(eval_int(source).unwrap(), 1);
+    }
+
+    #[test]
+    fn for_errors_point_at_what_is_wrong() {
+        assert_eq!(error_at("for i in 5 { }"), (1, 10));
+        assert_eq!(error_at("for i in 0..\"a\" { }"), (1, 13));
+        assert_eq!(error_at("for i in 0..3 {\n  print 1 / 0\n}"), (2, 11));
+    }
+
+    #[test]
+    fn a_failing_for_loop_leaves_no_scope_behind() {
+        let mut session = capturing_session();
+        assert!(session.run(&parse_program("for i in 0..2 { print 1 / 0 }")).is_err());
+        assert!(session.run(&parse_program("print i")).is_err());
+    }
+}
