@@ -75,7 +75,7 @@ impl Lexer {
                 tokens.push(self.read_number());
             } else if is_identifier_start(c) {
                 tokens.push(self.read_identifier_or_keyword());
-            } else if matches!(c, '=' | '!' | '<' | '>') {
+            } else if matches!(c, '=' | '!' | '<' | '>' | '.') {
                 // Operators that may be one or two characters wide.
                 tokens.push(self.read_operator()?);
             } else if let Some(kind) = single_char_token(c) {
@@ -96,8 +96,8 @@ impl Lexer {
     }
 
     // Read an operator that may be one or two characters:
-    //   =  ==   <  <=   >  >=   and  !=
-    // A lone `!` is not a valid token yet, so it is an error.
+    //   =  ==   <  <=   >  >=   !=   and  ..
+    // A lone `!` or `.` is not a valid token yet, so it is an error.
     fn read_operator(&mut self) -> Result<Token, Error> {
         let line = self.line;
         let column = self.column;
@@ -130,6 +130,13 @@ impl Lexer {
                     TokenKind::BangEqual
                 } else {
                     return fail(Pos { line, column }, "unexpected character '!'".to_string());
+                }
+            }
+            '.' => {
+                if self.match_char('.') {
+                    TokenKind::DotDot
+                } else {
+                    return fail(Pos { line, column }, "unexpected character '.'".to_string());
                 }
             }
             _ => unreachable!(),
@@ -268,6 +275,7 @@ fn keyword_kind(word: &str) -> Option<TokenKind> {
         "else" => Some(TokenKind::Else),
         "while" => Some(TokenKind::While),
         "for" => Some(TokenKind::For),
+        "in" => Some(TokenKind::In),
         "fn" => Some(TokenKind::Fn),
         "return" => Some(TokenKind::Return),
         "true" => Some(TokenKind::True),
@@ -522,5 +530,22 @@ mod tests {
         let tokens = Lexer::starting_at("x", 7).tokenize().unwrap();
         assert_eq!(tokens[0].line, 7);
     }
-}
 
+    #[test]
+    fn a_range_is_number_dots_number() {
+        let kinds: Vec<TokenKind> = Lexer::new("0..15").tokenize().unwrap()
+            .into_iter().map(|t| t.kind).collect();
+        let expected = vec![
+            TokenKind::Integer("0".to_string()),
+            TokenKind::DotDot,
+            TokenKind::Integer("15".to_string()),
+            TokenKind::Eof,
+        ];
+        assert_eq!(kinds, expected);
+    }
+
+    #[test]
+    fn a_single_dot_is_an_error() {
+        assert_eq!(error_at("print 3.5"), (1, 8));
+    }
+}
