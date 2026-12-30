@@ -138,7 +138,7 @@ booleans, comparisons, `if` and `while`, functions and recursion, strings,
 modulo, a file runner, a REPL, arrays, basic input, and
 errors with line, column and a caret.
 
-- After v1.0 — `for` loops and `const`, error codes and suggestions, nested array assignment, closures, string indexing
+- After v1.0 — `for` loops (done), `break` and `continue`, `const`, error codes and suggestions, nested array assignment, closures, string indexing
 - Later — type checker, bytecode VM, garbage collector
 
 The order changed from the first plan: I put a usable interpreter first and
@@ -276,3 +276,8 @@ becomes a permanent regression test.
 - 2026-12-30 — Version 1.0. Two parameters of one function cannot share a name.
   `for` and `const` are reserved and say so when used. A byte order mark at the
   start of a file is ignored.
+- 2026-12-30 — `for name in start..end` and `for name in array`. The end of a
+  range is not included, so 0..len(a) is exactly the valid indexes. The loop
+  works on a copy of the array, like assignment and calls do, and the loop
+  variable is local to each round. `..` exists only in a for loop; a range is
+  not a value. `in` is now a reserved word, a small breaking change after 1.0.
