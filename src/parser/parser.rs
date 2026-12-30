@@ -29,11 +29,14 @@ pub struct Parser {
     pos: usize,
     // How many ( and [ are currently open. Newlines only matter at 0.
     nesting: usize,
+    // How many loops we are inside, within the current function. `break` and
+    // `continue` are only allowed when this is above 0.
+    loops: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Parser {
-        Parser { tokens, pos: 0, nesting: 0 }
+        Parser { tokens, pos: 0, nesting: 0, loops: 0 }
     }
 
     fn peek(&self) -> &Token {
@@ -100,6 +103,10 @@ impl Parser {
 
         if self.peek().kind == TokenKind::For {
             return self.parse_for_statement();
+        }
+
+        if matches!(self.peek().kind, TokenKind::Break | TokenKind::Continue) {
+            return self.parse_break_or_continue();
         }
 
         if self.peek().kind == TokenKind::Print {
@@ -210,8 +217,27 @@ impl Parser {
     fn parse_while_statement(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "while"
         let condition = self.parse_expression()?;
-        let body = self.parse_block()?;
+        let body = self.parse_loop_body()?;
         Ok(Stmt::While { condition, body })
+    }
+
+    fn parse_loop_body(&mut self) -> Result<Vec<Stmt>, Error> {
+        self.loops += 1;
+        let body = self.parse_block()?;
+        self.loops -= 1;
+        Ok(body)
+    }
+
+    fn parse_break_or_continue(&mut self) -> Result<Stmt, Error> {
+        let token = self.advance();
+        if self.loops == 0 {
+            return fail(token.pos(), format!("{} can only be used inside a loop", token.kind));
+        }
+        if token.kind == TokenKind::Break {
+            Ok(Stmt::Break)
+        } else {
+            Ok(Stmt::Continue)
+        }
     }
 
     // for name in start..end { body }   or   for name in array { body }
@@ -231,7 +257,7 @@ impl Parser {
             Items::Each(first)
         };
 
-        let body = self.parse_block()?;
+        let body = self.parse_loop_body()?;
         Ok(Stmt::For { name, items, body })
     }
 
@@ -263,7 +289,12 @@ impl Parser {
             }
         }
         self.expect(TokenKind::RightParen)?;
+
+        // A function written inside a loop is not part of that loop, so its
+        // body starts again from 0.
+        let outer_loops = std::mem::replace(&mut self.loops, 0);
         let body = self.parse_block()?;
+        self.loops = outer_loops;
         Ok(Stmt::Function { name, params, body, pos })
     }
 
@@ -983,5 +1014,26 @@ mod tests {
         assert_eq!(error_of("for i = 0 { }").0, "expected 'in', found '='");
         assert_eq!(error_of("for (i in 0..5) { }").0, "expected a variable name after 'for', found '('");
         assert_eq!(error_of("for i in 0..{ }").0, "expected a value, found '{'");
+    }
+
+    #[test]
+    fn break_and_continue_parse_inside_loops() {
+        assert!(parse_str("while true { if true { break } }").is_ok());
+        assert!(parse_str("for i in 0..3 { for j in 0..3 { }\ncontinue }").is_ok());
+    }
+
+    #[test]
+    fn break_and_continue_outside_a_loop_are_errors() {
+        let (message, line, column) = error_of("print 1\nif false { break }");
+        assert_eq!(message, "'break' can only be used inside a loop");
+        assert_eq!((line, column), (2, 12));
+        assert_eq!(error_of("continue").0, "'continue' can only be used inside a loop");
+        assert!(parse_str("while true { }\nbreak").is_err());
+    }
+
+    #[test]
+    fn a_function_inside_a_loop_is_not_in_the_loop() {
+        assert!(parse_str("while true { fn f() { break } }").is_err());
+        assert!(parse_str("while true { fn f() { }\nbreak }").is_ok());
     }
 }
