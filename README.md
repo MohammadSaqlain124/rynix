@@ -8,8 +8,8 @@ messages. Today it is an interpreter with strict types that are checked
 while the program runs. Static type checking and a bytecode compiler are
 planned, not built.
 
-**Status:** early development (v0.9). A working tree-walking interpreter: arithmetic (incl. modulo), variables, mutation, booleans,
-comparisons, `if`/`else`, `while` loops, `print`, block scoping,
+**Status:** version 1.0. A working tree-walking interpreter: arithmetic
+(incl. modulo), variables, mutation, booleans, comparisons, `if`/`else`, `while` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
 builtins. Runs `.ryx` files or an interactive REPL. Errors show the exact line
@@ -26,7 +26,8 @@ cargo run -- examples/fib.ryx
 ```
 
 See the [`examples/`](examples/) folder for starter programs
-(`factorial.ryx`, `fib.ryx`, `sum.ryx`, and `numbers.ryx`, which reads input).
+(`factorial.ryx`, `fib.ryx`, `sum.ryx`, `bubble_sort.ryx`, and `numbers.ryx`,
+which reads input).
 
 Or start the interactive REPL — run with no file argument:
 
@@ -107,7 +108,8 @@ source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
 cargo test
 ```
 
-There are 228 unit tests.
+There are 230 unit tests, plus 8 tests that run the real program on real files,
+including everything in `examples/`.
 
 ## Author
 
