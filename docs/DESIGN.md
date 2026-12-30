@@ -1,7 +1,7 @@
 # Rynix — Language Design Document
 
 **Status:** Draft (living document)
-**Language version:** 1.0.0
+**Language version:** 1.1.0
 **Author:** Mohd Saqlain Hussain (Sam)
 
 > **Goal and current state.** Sections 1 to 9 describe the language I am
@@ -133,12 +133,12 @@ the corresponding phase actually exists — never scaffolded ahead of time.
 
 ## 11. Roadmap
 
-Done, as of v1.0: lexer, parser, evaluation, variables and scoping,
-booleans, comparisons, `if` and `while`, functions and recursion, strings,
+Done, as of v1.1: lexer, parser, evaluation, variables and scoping,
+booleans, comparisons, `if`, `while`, `for`, `break` and `continue`, functions and recursion, strings,
 modulo, a file runner, a REPL, arrays, basic input, and
 errors with line, column and a caret.
 
-- After v1.0 — `for` loops (done), `break` and `continue`, `const`, error codes and suggestions, nested array assignment, closures, string indexing
+- Next — `const`, error codes and suggestions, nested array assignment, closures, string indexing
 - Later — type checker, bytecode VM, garbage collector
 
 The order changed from the first plan: I put a usable interpreter first and
@@ -281,3 +281,6 @@ becomes a permanent regression test.
   works on a copy of the array, like assignment and calls do, and the loop
   variable is local to each round. `..` exists only in a for loop; a range is
   not a value. `in` is now a reserved word, a small breaking change after 1.0.
+- 2026-12-30 — `break` and `continue`, for the innermost loop. Using one outside
+  a loop is an error from the parser, before anything runs. A function written
+  inside a loop does not count as being in that loop. Both words are reserved.
