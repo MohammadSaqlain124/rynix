@@ -225,7 +225,10 @@ impl Parser {
         let mut params = Vec::new();
         if self.peek().kind != TokenKind::RightParen {
             loop {
-                let (param, _) = self.expect_name("a parameter name")?;
+                let (param, param_pos) = self.expect_name("a parameter name")?;
+                if params.contains(&param) {
+                    return fail(param_pos, format!("parameter '{}' is used twice", param));
+                }
                 params.push(param);
                 if self.peek().kind == TokenKind::Comma {
                     self.advance();
@@ -431,6 +434,9 @@ impl Parser {
                 let expr = self.parse_expression()?;
                 self.expect(TokenKind::RightParen)?;
                 return Ok(expr);
+            }
+            TokenKind::For | TokenKind::Const => {
+                return fail(pos, format!("{} is reserved but not supported yet", token.kind));
             }
             other => return fail(pos, format!("expected a value, found {}", other)),
         };
@@ -915,5 +921,17 @@ mod tests {
         assert_eq!(error_of("print 1\n  5 = 2").1, 2);
         assert_eq!(error_of("print 1\n  5 = 2").2, 3);
     }
-}
 
+    #[test]
+    fn repeated_parameter_name_errors() {
+        let (message, _, column) = error_of("fn f(a, a) { }");
+        assert_eq!(message, "parameter 'a' is used twice");
+        assert_eq!(column, 9); // the second one
+    }
+
+    #[test]
+    fn reserved_words_say_they_are_not_supported_yet() {
+        assert_eq!(error_of("for i = 1 { }").0, "'for' is reserved but not supported yet");
+        assert_eq!(error_of("const x = 1").0, "'const' is reserved but not supported yet");
+    }
+}
