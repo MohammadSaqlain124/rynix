@@ -48,8 +48,11 @@ fn run_file(path: &str) {
             process::exit(1);
         }
     };
-    if let Err(error) = run_source(&mut Session::new(), &source, 1) {
-        eprintln!("{}", error.render(path, &source));
+    // Some Windows editors put an invisible marker (a BOM) at the start.
+    let source = source.trim_start_matches('\u{feff}');
+
+    if let Err(error) = run_source(&mut Session::new(), source, 1) {
+        eprintln!("{}", error.render(path, source));
         process::exit(1);
     }
 }
