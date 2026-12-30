@@ -123,8 +123,15 @@
 - The REPL numbers its inputs, so an error can point into an earlier line.
 - 228 tests (15 new). Notes 36. Commits: one per file.
 
+### 2026-12-30 — v1.0
+- Bug hunt before the release; three fixes: files that start with a byte order
+  mark run, `fn f(a, a)` is an error, and `for`/`const` say they are reserved.
+- examples/bubble_sort.ryx added. tests/examples.rs runs the real program on
+  every example and checks exit codes and error output.
+- 238 tests (10 new: 2 unit, 8 end-to-end). Notes 37. Commits: one per file.
+
 ## Snapshot
-- Current version: v0.9.6 — a complete little programming language you can run
+- Current version: v1.0.0 — a complete little programming language you can run
   from `.ryx` files OR interactively (REPL):
   arithmetic (incl. modulo), variables, mutation, booleans + boolean equality,
   comparisons, if/else, while, print, block scoping, first-class functions with
@@ -133,7 +140,7 @@
 - Milestone: arrays are complete — literals, indexing, element assignment, and
   push. Real algorithms now run (a bubble sort works), and overflow, newlines
   and deep recursion no longer crash or misparse. Programs can read input.
-  Errors point at the exact line and column. Next: the v1.0 polish pass.
+  Errors point at the exact line and column. v1.0 is complete.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -152,7 +159,7 @@
 - Output: `print <expression>`, shown immediately (tests capture it).
 - Runs `.ryx` source files from the command line (`cargo run -- file.ryx`):
   output to stdout, errors to stderr with a non-zero exit. examples/ corpus
-  (factorial.ryx, fib.ryx, sum.ryx, numbers.ryx).
+  (factorial.ryx, fib.ryx, sum.ryx, bubble_sort.ryx, numbers.ryx).
 - Interactive REPL (`cargo run` with no file): one persistent session, state
   survives across lines, bare expressions are echoed, errors don't end the
   session. `exit`/`quit` or end-of-input to leave.
@@ -170,7 +177,7 @@
   variable/function, assign-to-undefined, type mismatch, wrong arg count,
   integer overflow, too much recursion). Each one shows file, line, column and
   a caret under the exact spot.
-- 228 passing tests, no warnings. Repo pushed; one commit per file.
+- 238 passing tests (230 unit, 8 end-to-end), no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/error.rs     — Pos, Error, and drawing an error with its caret
@@ -181,7 +188,8 @@
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
-- docs/            — DESIGN.md, NOTES.md (0-36), PROJECT_STATE.md, README.md
+- tests/examples.rs — runs the built program on the examples and on bad input
+- docs/            — DESIGN.md, NOTES.md (0-37), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
@@ -258,6 +266,9 @@
 - Types are checked at runtime; the static checking planned in DESIGN.md is not
   built.
 - Recursion is limited to 2000 nested calls.
+- One expression with around 200,000 chained operators overflows the stack and
+  crashes the interpreter.
+- `for`, `const` and a bare `return` are not supported yet.
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
@@ -266,7 +277,6 @@
 - Done: overflow, newline and recursion fixes.
 - Done: immediate print, input(), int().
 - Done: errors with line, column and a caret.
-- NEXT: a v1.0 polish pass — a real example program (the bubble sort),
-  README/DESIGN v1.0 writeup, a v1.0.0 git tag.
-- Deferred past v1.0: error codes and suggestions; nested index assignment; closures + lambdas; string
+- Done: v1.0 polish pass — bug hunt, bubble sort example, end-to-end tests.
+- After v1.0: `for` loops, `const`, bare `return`; error codes and suggestions; nested index assignment; closures + lambdas; string
   indexing; the bytecode-VM backend.
