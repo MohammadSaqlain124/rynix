@@ -270,11 +270,14 @@ impl Env {
 }
 
 // Control-flow signal from running a statement: either it falls through
-// normally (optionally producing an expression value) or a `return` fired,
-// which must unwind out of any enclosing blocks/loops up to the call.
+// normally (optionally producing an expression value), or something fired that
+// has to unwind out of the enclosing blocks. `return` goes up to the call,
+// `break` and `continue` only up to the nearest loop.
 enum Flow {
     Normal(Option<Value>),
     Return(Value),
+    Break,
+    Continue,
 }
 
 // Runs programs in one Env that stays alive between them. A file is a single
@@ -303,6 +306,7 @@ impl Session {
         match exec_block(program, &mut self.env)? {
             Flow::Normal(value) => Ok(value),
             Flow::Return(value) => Ok(Some(value)),
+            Flow::Break | Flow::Continue => unreachable!("the parser needs a loop"),
         }
     }
 }
@@ -313,8 +317,8 @@ fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, Error> {
     let mut last_value = None;
     for stmt in statements {
         match exec(stmt, env)? {
-            Flow::Return(v) => return Ok(Flow::Return(v)),
             Flow::Normal(v) => last_value = v,
+            unwinding => return Ok(unwinding),
         }
     }
     Ok(Flow::Normal(last_value))
@@ -370,10 +374,11 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
             } else {
                 Flow::Normal(None)
             };
-            // A `return` inside the branch must escape; otherwise no value.
+            // A `return`, `break` or `continue` inside the branch must escape;
+            // otherwise no value.
             match flow {
-                Flow::Return(v) => Ok(Flow::Return(v)),
                 Flow::Normal(_) => Ok(Flow::Normal(None)),
+                unwinding => Ok(unwinding),
             }
         }
 
@@ -397,11 +402,15 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
             },
         },
 
+        Stmt::Break => Ok(Flow::Break),
+        Stmt::Continue => Ok(Flow::Continue),
+
         Stmt::While { condition, body } => {
             while check_condition(condition, env)? {
                 match exec_scoped_block(body, env)? {
                     Flow::Return(v) => return Ok(Flow::Return(v)),
-                    Flow::Normal(_) => {}
+                    Flow::Break => break,
+                    Flow::Normal(_) | Flow::Continue => {}
                 }
             }
             Ok(Flow::Normal(None))
@@ -447,8 +456,10 @@ fn exec_for(
         env.define(name, value);
         let result = exec_block(body, env);
         env.pop_scope();
-        if let Flow::Return(v) = result? {
-            return Ok(Flow::Return(v));
+        match result? {
+            Flow::Return(v) => return Ok(Flow::Return(v)),
+            Flow::Break => break,
+            Flow::Normal(_) | Flow::Continue => {}
         }
     }
     Ok(Flow::Normal(None))
@@ -575,6 +586,7 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, Error> {
             match outcome? {
                 Flow::Return(v) => Ok(v),
                 Flow::Normal(_) => Ok(Value::Int(0)),
+                Flow::Break | Flow::Continue => unreachable!("the parser needs a loop"),
             }
         }
     }
@@ -1696,5 +1708,36 @@ mod tests {
         let mut session = capturing_session();
         assert!(session.run(&parse_program("for i in 0..2 { print 1 / 0 }")).is_err());
         assert!(session.run(&parse_program("print i")).is_err());
+    }
+
+    #[test]
+    fn break_leaves_the_loop() {
+        assert_eq!(output_of("for i in 0..9 { if i == 2 { break }\nprint i }\nprint 7"), "0\n1\n7");
+        assert_eq!(output_of("let i = 0\nwhile true { i = i + 1\nif i > 4 { break } }\nprint i"), "5");
+    }
+
+    #[test]
+    fn continue_skips_to_the_next_round() {
+        assert_eq!(output_of("for i in 0..5 { if i % 2 == 0 { continue }\nprint i }"), "1\n3");
+        let source = "let i = 0\nwhile i < 4 { i = i + 1\nif i == 2 { continue }\nprint i }";
+        assert_eq!(output_of(source), "1\n3\n4");
+    }
+
+    #[test]
+    fn break_only_leaves_the_inner_loop() {
+        let source = "for i in 0..3 { for j in 0..3 { if j == 1 { break }\nprint str(i) + str(j) } }";
+        assert_eq!(output_of(source), "00\n10\n20");
+    }
+
+    #[test]
+    fn break_and_continue_clean_up_scopes() {
+        assert_eq!(error_at("for i in 0..3 { if true { let x = 1\nbreak } }\nprint x"), (3, 7));
+        assert_eq!(error_at("for i in 0..3 { let x = 1\ncontinue }\nprint i"), (3, 7));
+    }
+
+    #[test]
+    fn break_works_inside_a_function() {
+        let source = "fn f() { let n = 0\nwhile true { n = n + 1\nif n == 3 { break } }\nreturn n * 10 }\nf()";
+        assert_eq!(eval_int(source).unwrap(), 30);
     }
 }
