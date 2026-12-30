@@ -129,6 +129,13 @@
 - examples/bubble_sort.ryx added. tests/examples.rs runs the real program on
   every example and checks exit codes and error output.
 - 238 tests (10 new: 2 unit, 8 end-to-end). Notes 37. Commits: one per file.
+- Tagged v1.0.0.
+
+### 2026-12-30 — for loops (after v1.0)
+- `for i in 0..n { }` and `for x in array { }`. New tokens `in` and `..`, new
+  Stmt::For with Items (Range or Each), exec_for in the evaluator.
+- The bubble sort example uses for loops now.
+- 254 tests (16 new). Notes 38. Commits: one per file.
 
 ## Snapshot
 - Current version: v1.0.0 — a complete little programming language you can run
@@ -140,7 +147,8 @@
 - Milestone: arrays are complete — literals, indexing, element assignment, and
   push. Real algorithms now run (a bubble sort works), and overflow, newlines
   and deep recursion no longer crash or misparse. Programs can read input.
-  Errors point at the exact line and column. v1.0 is complete.
+  Errors point at the exact line and column. v1.0 is
+  released. On main since then: `for` loops.
 
 ## What works
 - Full pipeline: source -> tokens -> AST -> executed program (+ output).
@@ -149,7 +157,7 @@
   are errors).
 - Variables: `let` declares (block-local, shadows); `x = value` reassigns an
   existing variable in any enclosing scope.
-- Control flow: if / else / else if; while. Blocks `{ }` are block-scoped.
+- Control flow: if / else / else if; while; for (over a range or an array). Blocks `{ }` are block-scoped.
 - Functions: `fn name(params) { body }`, calls `name(args)` as expressions,
   `return expr`; recursion; hoisted (call-before-define works); a function
   sees globals + its params only; no-return yields 0.
@@ -177,27 +185,28 @@
   variable/function, assign-to-undefined, type mismatch, wrong arg count,
   integer overflow, too much recursion). Each one shows file, line, column and
   a caret under the exact spot.
-- 238 passing tests (230 unit, 8 end-to-end), no warnings. Repo pushed; one commit per file.
+- 254 passing tests (246 unit, 8 end-to-end), no warnings. Repo pushed; one commit per file.
 
 ## Architecture
 - src/error.rs     — Pos, Error, and drawing an error with its caret
 - src/lexer/       — token.rs, lexer.rs, mod.rs
-- src/parser/      — ast.rs (Expr = ExprKind + position; Stmt: Let/Assign/If/While/Print/
+- src/parser/      — ast.rs (Expr = ExprKind + position; Stmt: Let/Assign/If/While/For/Print/
                      Function/Return/Expression), parser.rs, mod.rs
 - src/interpreter/ — eval.rs (Value, Output, Flow, FuncDef, Env with a scope
                      stack + function registry + output; run/exec_block/
                      exec_scoped_block/exec/eval), mod.rs
 - src/main.rs      — CLI: runs a `.ryx` file, or a REPL when given no file
 - tests/examples.rs — runs the built program on the examples and on bad input
-- docs/            — DESIGN.md, NOTES.md (0-37), PROJECT_STATE.md, README.md
+- docs/            — DESIGN.md, NOTES.md (0-38), PROJECT_STATE.md, README.md
 
 ## Grammar (current)
     program    -> statement*
-    statement  -> let | assign | if | while | print | function | return | expr
+    statement  -> let | assign | if | while | for | print | function | return | expr
     let        -> "let" IDENTIFIER "=" expression
     assign     -> (IDENTIFIER | IDENTIFIER "[" expression "]") "=" expression
     if         -> "if" expression block ("else" (if | block))?
     while      -> "while" expression block
+    for        -> "for" IDENTIFIER "in" expression (".." expression)? block
     print      -> "print" expression
     function   -> "fn" IDENTIFIER "(" (IDENT ("," IDENT)*)? ")" block
     return     -> "return" expression
@@ -244,6 +253,8 @@
   length). Mutation goes through Env::get_mut.
 - Control flow: braces, no parens on the condition; `if` is a statement;
   `else if` = nested if; block-scoped via a stack of scopes.
+- for: the range end is excluded, arrays are looped over as a copy, and the loop
+  variable is local to each round. Ranges are not values.
 - print: a keyword; writes immediately. Tests capture the output instead.
 - input() always returns a string. Conversion is explicit, with int().
 - Newlines: a statement ends at the end of its line, unless inside ( ) or [ ]
@@ -268,7 +279,7 @@
 - Recursion is limited to 2000 nested calls.
 - One expression with around 200,000 chained operators overflows the stack and
   crashes the interpreter.
-- `for`, `const` and a bare `return` are not supported yet.
+- `break`, `continue`, `const` and a bare `return` are not supported yet.
 - The REPL is single-line only (each line is a complete program; no multi-line
   entry of an unterminated block).
 
@@ -278,5 +289,7 @@
 - Done: immediate print, input(), int().
 - Done: errors with line, column and a caret.
 - Done: v1.0 polish pass — bug hunt, bubble sort example, end-to-end tests.
-- After v1.0: `for` loops, `const`, bare `return`; error codes and suggestions; nested index assignment; closures + lambdas; string
+- Done after v1.0: `for` loops.
+- NEXT: `break` and `continue`, then a v1.1.0 release.
+- Later: `const`, bare `return`; error codes and suggestions; nested index assignment; closures + lambdas; string
   indexing; the bytecode-VM backend.
