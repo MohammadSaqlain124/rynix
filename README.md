@@ -9,7 +9,7 @@ while the program runs. Static type checking and a bytecode compiler are
 planned, not built.
 
 **Status:** version 1.0. A working tree-walking interpreter: arithmetic
-(incl. modulo), variables, mutation, booleans, comparisons, `if`/`else`, `while` loops, `print`, block scoping,
+(incl. modulo), variables, mutation, booleans, comparisons, `if`/`else`, `while` and `for` loops, `print`, block scoping,
 functions (first-class — values you can pass and return) with recursion,
 strings, mutable arrays, and `str()`/`int()`/`len()`/`push()`/`input()`
 builtins. Runs `.ryx` files or an interactive REPL. Errors show the exact line
@@ -66,6 +66,13 @@ print nums[1]              ~ 20 — arrays ~
 nums[0] = 99               ~ arrays are mutable ~
 push(nums, 40)             ~ append ~
 print nums                 ~ [99, 20, 30, 40] ~
+
+for i in 0..3 {            ~ 0, 1, 2: the end is not included ~
+    print i
+}
+for x in nums {            ~ or go through an array ~
+    print x
+}
 ```
 
 ## Errors
@@ -96,7 +103,7 @@ source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
 
 ## Known limits
 
-- No `for` loops, floats, maps or closures yet.
+- No floats, maps or closures yet, and no `break` or `continue`.
 - Arrays are copied when assigned or passed to a function, so a function
   cannot change its caller's array.
 - An error shows where it happened, but not the chain of calls that led there.
@@ -108,7 +115,7 @@ source -> lexer -> tokens -> parser -> syntax tree -> interpreter -> output
 cargo test
 ```
 
-There are 230 unit tests, plus 8 tests that run the real program on real files,
+There are 246 unit tests, plus 8 tests that run the real program on real files,
 including everything in `examples/`.
 
 ## Author
