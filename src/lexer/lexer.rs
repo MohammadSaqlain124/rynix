@@ -276,6 +276,8 @@ fn keyword_kind(word: &str) -> Option<TokenKind> {
         "while" => Some(TokenKind::While),
         "for" => Some(TokenKind::For),
         "in" => Some(TokenKind::In),
+        "break" => Some(TokenKind::Break),
+        "continue" => Some(TokenKind::Continue),
         "fn" => Some(TokenKind::Fn),
         "return" => Some(TokenKind::Return),
         "true" => Some(TokenKind::True),
@@ -547,5 +549,13 @@ mod tests {
     #[test]
     fn a_single_dot_is_an_error() {
         assert_eq!(error_at("print 3.5"), (1, 8));
+    }
+
+    #[test]
+    fn break_and_continue_are_keywords() {
+        let tokens = Lexer::new("break continue breaks").tokenize().unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Break);
+        assert_eq!(tokens[1].kind, TokenKind::Continue);
+        assert_eq!(tokens[2].kind, TokenKind::Identifier("breaks".to_string()));
     }
 }
