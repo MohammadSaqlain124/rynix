@@ -1,0 +1,27 @@
+~ The first 10 prime numbers ~
+
+let primes = []
+let n = 2
+
+while true {
+    let is_prime = true
+    for p in primes {
+        if p * p > n {
+            break           ~ no prime this large can divide n ~
+        }
+        if n % p == 0 {
+            is_prime = false
+            break
+        }
+    }
+
+    if is_prime {
+        push(primes, n)
+    }
+    if len(primes) == 10 {
+        break
+    }
+    n = n + 1
+}
+
+print primes
