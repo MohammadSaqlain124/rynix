@@ -129,6 +129,11 @@ pub enum Stmt {
         body: Vec<Stmt>,
     },
 
+    // Leave the innermost loop, or go on to its next round. The parser only
+    // accepts these inside a loop.
+    Break,
+    Continue,
+
     // print expression — evaluate it and send its text to output.
     Print(Expr),
 
