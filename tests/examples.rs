@@ -55,6 +55,11 @@ fn bubble_sort() {
 }
 
 #[test]
+fn primes() {
+    assert_eq!(example("primes.ryx", ""), "[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]\n");
+}
+
+#[test]
 fn numbers_reads_input() {
     let printed = example("numbers.ryx", "3\n10\n25\n7\n");
     assert!(printed.ends_with("Total: 42\nLargest: 25\n"));
