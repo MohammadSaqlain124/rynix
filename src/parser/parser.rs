@@ -1,4 +1,4 @@
-use super::ast::{BinaryOp, Expr, ExprKind, Program, Stmt, UnaryOp};
+use super::ast::{BinaryOp, Expr, ExprKind, Items, Program, Stmt, UnaryOp};
 use crate::error::{fail, Error, Pos};
 use crate::lexer::token::{Token, TokenKind};
 
@@ -96,6 +96,10 @@ impl Parser {
 
         if self.peek().kind == TokenKind::While {
             return self.parse_while_statement();
+        }
+
+        if self.peek().kind == TokenKind::For {
+            return self.parse_for_statement();
         }
 
         if self.peek().kind == TokenKind::Print {
@@ -208,6 +212,27 @@ impl Parser {
         let condition = self.parse_expression()?;
         let body = self.parse_block()?;
         Ok(Stmt::While { condition, body })
+    }
+
+    // for name in start..end { body }   or   for name in array { body }
+    //
+    // `..` is read only here, not as a general operator. The two ends are whole
+    // expressions, so 0..n - 1 means 0..(n - 1).
+    fn parse_for_statement(&mut self) -> Result<Stmt, Error> {
+        self.advance(); // consume "for"
+        let (name, _) = self.expect_name("a variable name after 'for'")?;
+        self.expect(TokenKind::In)?;
+
+        let first = self.parse_expression()?;
+        let items = if self.peek().kind == TokenKind::DotDot && !self.at_line_start() {
+            self.advance(); // consume ..
+            Items::Range(first, self.parse_expression()?)
+        } else {
+            Items::Each(first)
+        };
+
+        let body = self.parse_block()?;
+        Ok(Stmt::For { name, items, body })
     }
 
     // print_statement -> "print" expression
@@ -435,7 +460,7 @@ impl Parser {
                 self.expect(TokenKind::RightParen)?;
                 return Ok(expr);
             }
-            TokenKind::For | TokenKind::Const => {
+            TokenKind::Const => {
                 return fail(pos, format!("{} is reserved but not supported yet", token.kind));
             }
             other => return fail(pos, format!("expected a value, found {}", other)),
@@ -930,8 +955,33 @@ mod tests {
     }
 
     #[test]
-    fn reserved_words_say_they_are_not_supported_yet() {
-        assert_eq!(error_of("for i = 1 { }").0, "'for' is reserved but not supported yet");
+    fn const_says_it_is_not_supported_yet() {
         assert_eq!(error_of("const x = 1").0, "'const' is reserved but not supported yet");
+    }
+
+    #[test]
+    fn for_over_a_range_parses() {
+        let program = parse_str("for i in 0..n - 1 { print i }").unwrap();
+        match &program[0] {
+            Stmt::For { name, items: Items::Range(_, end), body } => {
+                assert_eq!(name, "i");
+                assert!(matches!(end.kind, ExprKind::Binary { op: BinaryOp::Subtract, .. }));
+                assert_eq!(body.len(), 1);
+            }
+            other => panic!("expected a for loop, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn for_over_an_array_parses() {
+        let program = parse_str("for x in [1, 2] { }").unwrap();
+        assert!(matches!(program[0], Stmt::For { items: Items::Each(_), .. }));
+    }
+
+    #[test]
+    fn broken_for_loops_say_what_is_missing() {
+        assert_eq!(error_of("for i = 0 { }").0, "expected 'in', found '='");
+        assert_eq!(error_of("for (i in 0..5) { }").0, "expected a variable name after 'for', found '('");
+        assert_eq!(error_of("for i in 0..{ }").0, "expected a value, found '{'");
     }
 }
