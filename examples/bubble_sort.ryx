@@ -1,0 +1,23 @@
+~ Bubble sort. The array is copied into the function, so `nums` itself does not change ~
+
+fn bubble(a) {
+    let n = len(a)
+    let i = 0
+    while i < n {
+        let j = 0
+        while j < n - 1 - i {
+            if a[j] > a[j + 1] {
+                let t = a[j]
+                a[j] = a[j + 1]
+                a[j + 1] = t
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return a
+}
+
+let nums = [5, 2, 8, 1, 9, 3]
+print "Before: " + str(nums)
+print "After:  " + str(bubble(nums))
