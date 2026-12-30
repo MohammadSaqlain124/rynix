@@ -30,6 +30,7 @@ pub enum TokenKind {
     Else,
     While,
     For,
+    In,
     Fn,
     Return,
     True,
@@ -58,6 +59,7 @@ pub enum TokenKind {
     LeftBrace,   // {
     RightBrace,  // }
     Comma,       // ,
+    DotDot,      // ..  (a range, as in 0..5)
 
     // Marks the end of input. The parser relies on this to know when to
     // stop, instead of repeatedly checking "are there more tokens?".
@@ -98,6 +100,7 @@ impl fmt::Display for TokenKind {
             TokenKind::Else => "else",
             TokenKind::While => "while",
             TokenKind::For => "for",
+            TokenKind::In => "in",
             TokenKind::Fn => "fn",
             TokenKind::Return => "return",
             TokenKind::True => "true",
@@ -122,6 +125,7 @@ impl fmt::Display for TokenKind {
             TokenKind::LeftBrace => "{",
             TokenKind::RightBrace => "}",
             TokenKind::Comma => ",",
+            TokenKind::DotDot => "..",
         };
         write!(f, "'{}'", text)
     }
