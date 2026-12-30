@@ -2262,3 +2262,68 @@ described honestly, including what is missing.
 
 ### Status
 238 passing tests (10 new). Version 1.0.0.
+
+---
+
+## 38. for loops
+
+    for i in 0..n { ... }       ~ 0, 1, ... n - 1 ~
+    for x in nums { ... }       ~ each element ~
+
+With `while`, a counter needs three separate pieces: the `let`, the condition
+and `i = i + 1`. Forgetting the last one gives an infinite loop. `for` puts all
+three in one place.
+
+### Four decisions
+
+- **One form for ranges and arrays.** C-style `for (i = 0; i < n; ...)` needs
+  semicolons, and Rynix has none.
+- **The end is not included.** `0..len(a)` is then exactly the valid indexes.
+- **The loop uses a copy of the array.** `for x in a { push(a, x) }` ends. This
+  is the same rule as assigning an array or passing it to a function.
+- **The loop variable is local to each round.** It is gone after the loop, and
+  assigning to it does not change how many rounds there are.
+
+### A range is not a value
+
+`let r = 0..5` is an error. The `..` is read only by parse_for_statement. That
+keeps ranges out of printing, equality, len() and every other place that handles
+values. In the tree it is a small enum:
+
+    pub enum Items {
+        Range(Expr, Expr),
+        Each(Expr),
+    }
+
+Both ends are full expressions, so `0..n - 1` means `0..(n - 1)` with no
+precedence rule for `..` at all.
+
+### Iterators
+
+A range and an array are different things, but the loop does the same with both:
+take the next value, run the body. Rust's Iterator trait says exactly that, so
+one function handles both:
+
+    fn exec_for(name: &str, values: impl Iterator<Item = Value>, ...)
+
+A Rust range produces numbers one at a time. `for i in 0..9000000000000000000`
+starts at once and uses no extra memory, because no list is ever built.
+
+### Clean up before passing the error on
+
+    let result = exec_block(body, env);
+    env.pop_scope();
+    if let Flow::Return(v) = result? {
+
+The `?` comes after pop_scope. With `exec_block(body, env)?` an error would skip
+the pop, and in the REPL the loop variable would still exist on the next line.
+
+### Files
+- src/lexer/token.rs, src/lexer/lexer.rs -- `in` and `..`.
+- src/parser/ast.rs -- Stmt::For and Items.
+- src/parser/parser.rs -- parse_for_statement.
+- src/interpreter/eval.rs -- exec_for.
+- examples/bubble_sort.ryx -- uses for loops.
+
+### Status
+254 passing tests (16 new). Next: `break` and `continue`.
