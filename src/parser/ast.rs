@@ -4,6 +4,7 @@
 // They are separate types so the type system keeps them distinct.
 
 use crate::error::Pos;
+use std::rc::Rc;
 
 // An expression, plus where it is in the source so errors can point at it.
 #[derive(Debug, Clone)]
@@ -65,11 +66,15 @@ pub enum ExprKind {
         right: Box<Expr>,
     },
 
-    // A function call: name(args). Produces a value, so it is an expression.
+    // A function call: callee(args). The callee is usually a name, but any
+    // expression can be called, as in handlers[0](5) or make_counter()().
     Call {
-        name: String,
+        callee: Box<Expr>,
         args: Vec<Expr>,
     },
+
+    // A function without a name, used as a value: fn(x) { return x * 2 }
+    Lambda(Rc<FnDef>),
 
     // Indexing: target[index], e.g. a[0]. Both are expressions.
     Index {
@@ -79,6 +84,14 @@ pub enum ExprKind {
 }
 
 // A statement performs an action. A program is a sequence of these.
+// The written part of a function. It never changes while the program runs, so
+// every function value made from it shares this one copy through Rc.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FnDef {
+    pub params: Vec<String>,
+    pub body: Vec<Stmt>,
+}
+
 // What a `for` loop goes through.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Items {
@@ -140,8 +153,7 @@ pub enum Stmt {
     // fn name(params) { body } — define a named function.
     Function {
         name: String,
-        params: Vec<String>,
-        body: Vec<Stmt>,
+        def: Rc<FnDef>,
         pos: Pos, // of the name
     },
 
