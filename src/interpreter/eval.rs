@@ -1,8 +1,10 @@
 use crate::error::{at, fail, Error, Pos};
-use crate::parser::ast::{BinaryOp, Expr, ExprKind, Items, Program, Stmt, UnaryOp};
+use crate::parser::ast::{BinaryOp, Expr, ExprKind, FnDef, Items, Program, Stmt, UnaryOp};
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Write};
+use std::rc::Rc;
 
 // A Rynix value: an integer, boolean, string, or function. This is the type
 // `eval` produces.
@@ -11,12 +13,39 @@ pub enum Value {
     Int(i64),
     Bool(bool),
     Str(String),
-    // A first-class function value: the name of its entry in the function
-    // registry. Can be stored, passed, and returned. (No closures/lambdas yet.)
-    Function(String),
+    // A function that can be stored, passed and returned.
+    Function(Rc<Function>),
     // An array: an ordered list of values. May hold a mix of types, and may
     // nest (its elements are themselves Values).
     Array(Vec<Value>),
+}
+
+// One block's variables. Rc lets several owners share the scope: the block that
+// is running, and every function created inside it. It is freed when the last
+// owner is gone. RefCell lets any of them change a variable in it.
+type Scope = Rc<RefCell<HashMap<String, Value>>>;
+
+// A closure: the code of a function, plus the scopes that were around it when
+// it was created. That is how it can still use them after their block has ended.
+pub struct Function {
+    name: Option<String>, // None for a lambda
+    def: Rc<FnDef>,
+    scopes: Vec<Scope>,
+}
+
+// Two function values are equal only if they are the very same function.
+impl PartialEq for Function {
+    fn eq(&self, other: &Function) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+// Written by hand: a function's scopes often contain the function itself, so a
+// derived version would print forever.
+impl fmt::Debug for Function {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Function({:?})", self.name)
+    }
 }
 
 // How a value prints to the user (e.g. the program's final result).
@@ -26,7 +55,10 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{}", n),
             Value::Bool(b) => write!(f, "{}", b),
             Value::Str(s) => write!(f, "{}", s),
-            Value::Function(name) => write!(f, "<function {}>", name),
+            Value::Function(func) => match &func.name {
+                Some(name) => write!(f, "<function {}>", name),
+                None => write!(f, "<function>"),
+            },
             Value::Array(items) => {
                 write!(f, "[")?;
                 for (i, item) in items.iter().enumerate() {
@@ -117,27 +149,17 @@ fn op_symbol(op: &BinaryOp) -> &'static str {
     }
 }
 
-// A function definition: its parameter names and body. Stored in a registry
-// and cloned when called (bodies are small; cloning avoids borrow-checker
-// gymnastics with lifetimes).
-#[derive(Clone)]
-struct FuncDef {
-    params: Vec<String>,
-    body: Vec<Stmt>,
-}
-
 // Each Rynix call uses real Rust stack, so runaway recursion would crash the
 // whole process. We stop at MAX_CALL_DEPTH with a normal error instead, and
 // main runs the interpreter on a thread whose stack is big enough to get there.
 pub const MAX_CALL_DEPTH: usize = 2000;
 pub const STACK_SIZE: usize = 512 * 1024 * 1024;
 
-// The interpreter state: a STACK of scopes for variables, a registry of named
-// functions, and the collected output. Blocks push/pop a scope; `let` defines
-// in the innermost one. Lookup and assignment search innermost -> outermost.
+// The interpreter state: a STACK of scopes, and the input and output. Blocks
+// push/pop a scope; `let` and `fn` define in the innermost one. Lookup and
+// assignment search innermost -> outermost.
 pub struct Env {
-    scopes: Vec<HashMap<String, Value>>,
-    functions: HashMap<String, FuncDef>,
+    scopes: Vec<Scope>,
     // Printed lines go to the screen and input comes from the keyboard. Tests
     // set `capture`: then printed lines collect in `output`, and input takes
     // its lines from `typed`.
@@ -150,8 +172,7 @@ pub struct Env {
 impl Env {
     pub fn new() -> Env {
         Env {
-            scopes: vec![HashMap::new()], // one global scope to start
-            functions: HashMap::new(),
+            scopes: vec![Scope::default()], // one global scope to start
             capture: false,
             output: Vec::new(),
             typed: Vec::new(),
@@ -160,7 +181,7 @@ impl Env {
     }
 
     fn push_scope(&mut self) {
-        self.scopes.push(HashMap::new());
+        self.scopes.push(Scope::default());
     }
 
     fn pop_scope(&mut self) {
@@ -173,69 +194,71 @@ impl Env {
         self.scopes
             .last_mut()
             .expect("there is always at least one scope")
+            .borrow_mut()
             .insert(name.to_string(), value);
     }
 
-    // Look up a variable, innermost scope first.
-    fn get(&self, name: &str) -> Option<Value> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(v) = scope.get(name) {
-                return Some(v.clone());
-            }
-        }
-        None
+    // The innermost scope that has this variable.
+    fn find(&self, name: &str) -> Option<&Scope> {
+        self.scopes.iter().rev().find(|scope| scope.borrow().contains_key(name))
     }
 
-    // Like get, but returns a MUTABLE reference to the stored value, so an
-    // array element can be changed (or pushed to) in place without cloning.
-    fn get_mut(&mut self, name: &str) -> Option<&mut Value> {
-        for scope in self.scopes.iter_mut().rev() {
-            if let Some(v) = scope.get_mut(name) {
-                return Some(v);
-            }
-        }
-        None
+    fn get(&self, name: &str) -> Option<Value> {
+        self.find(name)?.borrow().get(name).cloned()
+    }
+
+    // Like get, but gives access to the stored value itself, so an array can be
+    // changed in place. While the result is alive its scope is locked, so never
+    // call eval before letting go of it.
+    fn get_mut(&self, name: &str) -> Option<RefMut<'_, Value>> {
+        let vars = self.find(name)?.borrow_mut();
+        RefMut::filter_map(vars, |vars| vars.get_mut(name)).ok()
     }
 
     // `=`: update an existing variable wherever it lives; error if nowhere.
     fn assign(&mut self, name: &str, value: Value) -> Result<(), String> {
-        for scope in self.scopes.iter_mut().rev() {
-            if scope.contains_key(name) {
-                scope.insert(name.to_string(), value);
-                return Ok(());
+        match self.get_mut(name) {
+            Some(mut variable) => {
+                *variable = value;
+                Ok(())
             }
+            None => Err(format!("cannot assign to undefined variable: {}", name)),
         }
-        Err(format!("cannot assign to undefined variable: {}", name))
     }
 
-    fn define_function(&mut self, name: &str, def: FuncDef) -> Result<(), String> {
-        // Builtins are checked first in a call, so this would never be called.
+    // Make a function value that remembers the current scopes. Only the Rc
+    // pointers are copied, so it shares the variables instead of copying them.
+    fn make_function(&self, name: Option<String>, def: &Rc<FnDef>) -> Value {
+        Value::Function(Rc::new(Function {
+            name,
+            def: Rc::clone(def),
+            scopes: self.scopes.clone(),
+        }))
+    }
+
+    fn define_function(&mut self, name: &str, def: &Rc<FnDef>) -> Result<(), String> {
+        // `len(x)` should always mean the builtin to someone reading the code.
         if BUILTINS.contains(&name) {
             return Err(format!("cannot define '{}': it is a builtin function", name));
         }
-        self.functions.insert(name.to_string(), def);
+        let func = self.make_function(Some(name.to_string()), def);
+        self.define(name, func);
         Ok(())
     }
 
-    fn get_function(&self, name: &str) -> Option<FuncDef> {
-        self.functions.get(name).cloned()
-    }
-
-    // Enter a function call. A function sees only the GLOBAL scope plus its
-    // own parameters, never the caller's locals. So we set aside the caller's
-    // local scopes (keeping the global scope at index 0) and push a fresh
-    // scope for the parameters. The caller's scopes are returned for later.
-    fn enter_call(&mut self) -> Vec<HashMap<String, Value>> {
+    // Enter a function call. The body sees the scopes the function was CREATED
+    // in, plus a fresh one for its parameters, and never the caller's locals.
+    // The caller's scopes are returned, to be put back afterwards.
+    fn enter_call(&mut self, func: &Function) -> Vec<Scope> {
         self.call_depth += 1;
-        let caller_locals = self.scopes.split_off(1); // keep scopes[0] (global)
-        self.scopes.push(HashMap::new()); // parameter scope
-        caller_locals
+        let caller_scopes = std::mem::replace(&mut self.scopes, func.scopes.clone());
+        self.push_scope();
+        caller_scopes
     }
 
-    fn leave_call(&mut self, caller_locals: Vec<HashMap<String, Value>>) {
+    fn leave_call(&mut self, caller_scopes: Vec<Scope>) {
         self.call_depth -= 1;
-        self.scopes.truncate(1); // drop the parameter scope (and any stragglers)
-        self.scopes.extend(caller_locals); // restore the caller's locals
+        self.scopes = caller_scopes;
     }
 
     fn print(&mut self, line: String) {
@@ -294,15 +317,6 @@ impl Session {
 
     // Run a program and return the value of its last expression, if any.
     pub fn run(&mut self, program: &Program) -> Result<Option<Value>, Error> {
-        // Hoist: register every top-level function first, so a call may appear
-        // before the definition and recursion / mutual recursion just work.
-        for stmt in program {
-            if let Stmt::Function { name, params, body, pos } = stmt {
-                let def = FuncDef { params: params.clone(), body: body.clone() };
-                at(*pos, self.env.define_function(name, def))?;
-            }
-        }
-
         match exec_block(program, &mut self.env)? {
             Flow::Normal(value) => Ok(value),
             Flow::Return(value) => Ok(Some(value)),
@@ -314,6 +328,14 @@ impl Session {
 // Execute a list of statements. If one triggers a `return`, stop and
 // propagate it; otherwise return the value of the last expression statement.
 fn exec_block(statements: &[Stmt], env: &mut Env) -> Result<Flow, Error> {
+    // Hoist: define the block's functions first, so a call may appear before
+    // the definition and functions can call each other.
+    for stmt in statements {
+        if let Stmt::Function { name, def, pos } = stmt {
+            at(*pos, env.define_function(name, def))?;
+        }
+    }
+
     let mut last_value = None;
     for stmt in statements {
         match exec(stmt, env)? {
@@ -348,17 +370,19 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
 
         Stmt::IndexAssign { name, index, value, pos } => {
             // Evaluate the index and the new value BEFORE borrowing the array
-            // mutably (we cannot eval while holding the &mut).
+            // mutably: eval may need the same scope.
             let i = eval(index, env)?;
             let v = eval(value, env)?;
-            match env.get_mut(name) {
-                Some(Value::Array(items)) => {
+            let Some(mut variable) = env.get_mut(name) else {
+                return fail(*pos, format!("cannot assign to undefined variable: {}", name));
+            };
+            match &mut *variable {
+                Value::Array(items) => {
                     let i = at(index.start(), check_index(i, items.len()))?;
                     items[i] = v;
                     Ok(Flow::Normal(None))
                 }
-                Some(other) => fail(*pos, format!("cannot index a {}", type_name(other))),
-                None => fail(*pos, format!("cannot assign to undefined variable: {}", name)),
+                other => fail(*pos, format!("cannot index a {}", type_name(other))),
             }
         }
 
@@ -424,8 +448,7 @@ fn exec(stmt: &Stmt, env: &mut Env) -> Result<Flow, Error> {
 
         // Functions are hoisted in `run`; defining here too lets a definition
         // reached at runtime work (and harmlessly re-registers a hoisted one).
-        Stmt::Function { name, params, body, pos } => {
-            let def = FuncDef { params: params.clone(), body: body.clone() };
+        Stmt::Function { name, def, pos } => {
             at(*pos, env.define_function(name, def))?;
             Ok(Flow::Normal(None))
         }
@@ -509,18 +532,12 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, Error> {
             }
         }
 
-        ExprKind::Identifier(name) => {
-            // A variable of this name wins. If there is no such variable but a
-            // function by this name exists, the name evaluates to a first-class
-            // function value -- which is what makes `let f = fib` work.
-            if let Some(value) = env.get(name) {
-                Ok(value)
-            } else if env.get_function(name).is_some() {
-                Ok(Value::Function(name.clone()))
-            } else {
-                fail(expr.pos, format!("undefined variable: {}", name))
-            }
-        }
+        ExprKind::Identifier(name) => match env.get(name) {
+            Some(value) => Ok(value),
+            None => fail(expr.pos, format!("undefined variable: {}", name)),
+        },
+
+        ExprKind::Lambda(def) => Ok(env.make_function(None, def)),
 
         ExprKind::Unary { op, operand } => {
             let value = eval(operand, env)?;
@@ -533,62 +550,71 @@ pub fn eval(expr: &Expr, env: &mut Env) -> Result<Value, Error> {
             at(expr.pos, apply_binary(op, l, r))
         }
 
-        // A function call: evaluate the arguments in the CALLER's scope, then
-        // run the body in a fresh scope with the parameters bound. A `return`
-        // gives the call's value; falling off the end yields 0.
-        ExprKind::Call { name, args } => {
-            // Builtins come first. They parse like any other call, so only the
-            // evaluator needs to know about them.
-            if BUILTINS.contains(&name.as_str()) {
-                return call_builtin(name, args, expr.pos, env);
-            }
+        ExprKind::Call { callee, args } => call(callee, args, expr.pos, env),
+    }
+}
 
-            // Resolve the call target. A variable of this name wins and must
-            // hold a function value (else it is a "not a function" error); with
-            // no such variable, fall back to a registry function by name. This
-            // is what lets `f(x)` work when `f` is a variable or parameter
-            // holding a function value -- the heart of first-class functions.
-            let target = match env.get(name) {
-                Some(Value::Function(target)) => target,
-                Some(_) => return fail(expr.pos, format!("'{}' is not a function", name)),
-                None => name.clone(),
-            };
-            let func = match env.get_function(&target) {
-                Some(func) => func,
-                None => return fail(expr.pos, format!("undefined function: {}", name)),
-            };
-            if args.len() != func.params.len() {
-                let message = format!(
-                    "function '{}' expects {} argument(s), got {}",
-                    name,
-                    func.params.len(),
-                    args.len()
-                );
-                return fail(expr.pos, message);
-            }
-            let mut arg_values = Vec::new();
-            for a in args {
-                arg_values.push(eval(a, env)?);
-            }
-            if env.call_depth >= MAX_CALL_DEPTH {
-                let message = format!(
-                    "too much recursion: '{}' went past {} nested calls",
-                    name, MAX_CALL_DEPTH
-                );
-                return fail(expr.pos, message);
-            }
-            let saved = env.enter_call();
-            for (param, value) in func.params.iter().zip(arg_values) {
-                env.define(param, value);
-            }
-            let outcome = exec_block(&func.body, env);
-            env.leave_call(saved);
-            match outcome? {
-                Flow::Return(v) => Ok(v),
-                Flow::Normal(_) => Ok(Value::Int(0)),
-                Flow::Break | Flow::Continue => unreachable!("the parser needs a loop"),
-            }
-        }
+// Run callee(args). The arguments are evaluated in the CALLER's scopes, then the
+// body runs in the function's own. A `return` gives the call's value; falling
+// off the end yields 0.
+fn call(callee: &Expr, args: &[Expr], pos: Pos, env: &mut Env) -> Result<Value, Error> {
+    let func = match &callee.kind {
+        ExprKind::Identifier(name) => match env.get(name) {
+            Some(Value::Function(func)) => func,
+            // Builtins are not variables, so they are looked up last. They parse
+            // like any other call; only the evaluator knows about them.
+            _ if BUILTINS.contains(&name.as_str()) => return call_builtin(name, args, pos, env),
+            Some(_) => return fail(pos, format!("'{}' is not a function", name)),
+            None => return fail(pos, format!("undefined function: {}", name)),
+        },
+        _ => match eval(callee, env)? {
+            Value::Function(func) => func,
+            other => return fail(pos, format!("cannot call a {}", type_name(&other))),
+        },
+    };
+
+    let params = &func.def.params;
+    if args.len() != params.len() {
+        let message = format!(
+            "{} expects {} argument(s), got {}",
+            describe(callee, &func),
+            params.len(),
+            args.len()
+        );
+        return fail(pos, message);
+    }
+    let mut arg_values = Vec::new();
+    for a in args {
+        arg_values.push(eval(a, env)?);
+    }
+    if env.call_depth >= MAX_CALL_DEPTH {
+        let message = format!(
+            "too much recursion: {} went past {} nested calls",
+            describe(callee, &func),
+            MAX_CALL_DEPTH
+        );
+        return fail(pos, message);
+    }
+
+    let caller_scopes = env.enter_call(&func);
+    for (param, value) in params.iter().zip(arg_values) {
+        env.define(param, value);
+    }
+    let outcome = exec_block(&func.def.body, env);
+    env.leave_call(caller_scopes);
+    match outcome? {
+        Flow::Return(v) => Ok(v),
+        Flow::Normal(_) => Ok(Value::Int(0)),
+        Flow::Break | Flow::Continue => unreachable!("the parser needs a loop"),
+    }
+}
+
+// What to call a function in an error: the name used in the call if there is
+// one, otherwise its own name.
+fn describe(callee: &Expr, func: &Function) -> String {
+    match (&callee.kind, &func.name) {
+        (ExprKind::Identifier(name), _) | (_, Some(name)) => format!("function '{}'", name),
+        _ => "this function".to_string(),
     }
 }
 
@@ -713,15 +739,17 @@ fn call_builtin(name: &str, args: &[Expr], pos: Pos, env: &mut Env) -> Result<Va
                 }
             };
             let value = eval(&args[1], env)?;
-            match env.get_mut(target) {
-                Some(Value::Array(items)) => {
+            let Some(mut variable) = env.get_mut(target) else {
+                return fail(start(0), format!("undefined variable: {}", target));
+            };
+            match &mut *variable {
+                Value::Array(items) => {
                     items.push(value);
                     Ok(Value::Int(items.len() as i64))
                 }
-                Some(other) => {
+                other => {
                     fail(start(0), format!("push expects an array, found a {}", type_name(other)))
                 }
-                None => fail(start(0), format!("undefined variable: {}", target)),
             }
         }
 
@@ -1739,5 +1767,147 @@ mod tests {
     fn break_works_inside_a_function() {
         let source = "fn f() { let n = 0\nwhile true { n = n + 1\nif n == 3 { break } }\nreturn n * 10 }\nf()";
         assert_eq!(eval_int(source).unwrap(), 30);
+    }
+
+    #[test]
+    fn lambda_can_be_stored_and_called() {
+        assert_eq!(eval_int("let double = fn(x) { return x * 2 }\ndouble(21)").unwrap(), 42);
+        assert_eq!(output_of("print fn(x) { }"), "<function>");
+    }
+
+    #[test]
+    fn lambda_passed_as_an_argument() {
+        let source = "fn apply(f, x) { return f(x) }\napply(fn(n) { return n + 1 }, 4)";
+        assert_eq!(eval_int(source).unwrap(), 5);
+    }
+
+    const COUNTER: &str = "fn make_counter() {
+        let count = 0
+        return fn() {
+            count = count + 1
+            return count
+        }
+    }\n";
+
+    #[test]
+    fn closure_keeps_its_variable_alive() {
+        let source = format!("{}let next = make_counter()\nnext()\nnext()\nnext()", COUNTER);
+        assert_eq!(eval_int(&source).unwrap(), 3);
+    }
+
+    #[test]
+    fn each_call_makes_a_separate_closure() {
+        let source = "let a = make_counter()\nlet b = make_counter()\na()\na()\nprint a()\nprint b()";
+        assert_eq!(output_of(&format!("{}{}", COUNTER, source)), "3\n1");
+    }
+
+    #[test]
+    fn closures_from_the_same_place_share_variables() {
+        let source = "fn make() {
+            let n = 0
+            return [fn() { n = n + 1 }, fn() { return n }]
+        }
+        let pair = make()
+        pair[0]()
+        pair[0]()
+        pair[1]()";
+        assert_eq!(eval_int(source).unwrap(), 2);
+    }
+
+    #[test]
+    fn lambda_can_call_itself() {
+        let source = "fn test() {
+            let fact = fn(n) {
+                if n <= 1 { return 1 }
+                return n * fact(n - 1)
+            }
+            return fact(5)
+        }
+        test()";
+        assert_eq!(eval_int(source).unwrap(), 120);
+    }
+
+    #[test]
+    fn inner_functions_with_the_same_name_stay_separate() {
+        let source = "fn a() { fn h() { return 1 }\nreturn h }
+        fn b() { fn h() { return 2 }\nreturn h }
+        let x = a()
+        let y = b()
+        print x()
+        print y()";
+        assert_eq!(output_of(source), "1\n2");
+    }
+
+    #[test]
+    fn inner_function_sees_outer_variables_but_is_not_seen_outside() {
+        let source = "fn outer(n) { fn inner() { return n * 10 }\nreturn inner() }\n";
+        assert_eq!(eval_int(&format!("{}outer(3)", source)).unwrap(), 30);
+        assert!(run_str(&format!("{}outer(3)\ninner()", source)).is_err());
+    }
+
+    #[test]
+    fn inner_functions_are_hoisted_too() {
+        let source = "fn f(n) {
+            return even(n)
+            fn even(n) { if n == 0 { return true }\nreturn odd(n - 1) }
+            fn odd(n) { if n == 0 { return false }\nreturn even(n - 1) }
+        }
+        f(10)";
+        assert!(eval_bool(source));
+    }
+
+    #[test]
+    fn each_loop_round_has_its_own_variable_to_capture() {
+        let source = "let fs = []\nfor i in 0..3 { push(fs, fn() { return i }) }\nfor f in fs { print f() }";
+        assert_eq!(output_of(source), "0\n1\n2");
+    }
+
+    #[test]
+    fn closure_does_not_see_the_callers_variables() {
+        let source = "let f = fn() { return secret }\nfn g() { let secret = 1\nreturn f() }\ng()";
+        assert!(run_str(source).is_err());
+    }
+
+    #[test]
+    fn closure_can_change_a_captured_array() {
+        let source = "fn make() { let a = []\nreturn fn(x) { push(a, x)\na[0] = 9\nreturn a } }
+        let add = make()
+        add(1)
+        print add(2)";
+        assert_eq!(output_of(source), "[9, 2]");
+    }
+
+    #[test]
+    fn results_can_be_called_directly() {
+        assert_eq!(eval_int(&format!("{}make_counter()()", COUNTER)).unwrap(), 1);
+        assert_eq!(eval_int("let fs = [fn(x) { return x + 1 }]\nfs[0](5)").unwrap(), 6);
+        assert_eq!(eval_int("fn add(a) { return fn(b) { return a + b } }\nadd(2)(3)").unwrap(), 5);
+    }
+
+    #[test]
+    fn calling_something_else_says_what_it_is() {
+        assert_eq!(run_str("let a = [1]\na[0]()").err().unwrap().message, "cannot call a number");
+        assert_eq!(
+            run_str("fn(x) { }").err().unwrap().message,
+            "expected a function name after 'fn', found '('"
+        );
+        assert_eq!(
+            run_str("let a = [fn(x) { }]\na[0]()").err().unwrap().message,
+            "this function expects 1 argument(s), got 0"
+        );
+    }
+
+    #[test]
+    fn a_function_held_by_a_variable_wins_over_a_builtin() {
+        assert_eq!(eval_int("let f = fn(len) { return len(3) }\nf(fn(x) { return x })").unwrap(), 3);
+        assert_eq!(eval_int("let len = 7\nlen([1, 2])").unwrap(), 2);
+    }
+
+    #[test]
+    fn an_error_in_a_closure_restores_the_callers_scopes() {
+        let mut session = capturing_session();
+        session.run(&parse_program("let x = 1\nlet bad = fn() { let x = 2\nreturn 1 / 0 }")).unwrap();
+        assert!(session.run(&parse_program("bad()")).is_err());
+        assert_eq!(session.run(&parse_program("x")).unwrap(), Some(Value::Int(1)));
     }
 }
