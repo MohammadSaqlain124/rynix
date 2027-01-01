@@ -1,6 +1,7 @@
-use super::ast::{BinaryOp, Expr, ExprKind, Items, Program, Stmt, UnaryOp};
+use super::ast::{BinaryOp, Expr, ExprKind, FnDef, Items, Program, Stmt, UnaryOp};
 use crate::error::{fail, Error, Pos};
 use crate::lexer::token::{Token, TokenKind};
+use std::rc::Rc;
 
 // Grammar we are implementing:
 //
@@ -272,6 +273,12 @@ impl Parser {
     fn parse_function(&mut self) -> Result<Stmt, Error> {
         self.advance(); // consume "fn"
         let (name, pos) = self.expect_name("a function name after 'fn'")?;
+        let def = self.parse_params_and_body()?;
+        Ok(Stmt::Function { name, def, pos })
+    }
+
+    // (a, b) { body } — the same for named functions and lambdas.
+    fn parse_params_and_body(&mut self) -> Result<Rc<FnDef>, Error> {
         self.expect(TokenKind::LeftParen)?;
         let mut params = Vec::new();
         if self.peek().kind != TokenKind::RightParen {
@@ -290,12 +297,15 @@ impl Parser {
         }
         self.expect(TokenKind::RightParen)?;
 
-        // A function written inside a loop is not part of that loop, so its
-        // body starts again from 0.
+        // The body is a fresh start. A loop around the function is not its loop,
+        // and brackets around it, as in map(a, fn(x) { ... }), must not switch
+        // off the newline rule inside.
         let outer_loops = std::mem::replace(&mut self.loops, 0);
+        let outer_nesting = std::mem::replace(&mut self.nesting, 0);
         let body = self.parse_block()?;
         self.loops = outer_loops;
-        Ok(Stmt::Function { name, params, body, pos })
+        self.nesting = outer_nesting;
+        Ok(Rc::new(FnDef { params, body }))
     }
 
     // return -> "return" expression
@@ -307,7 +317,7 @@ impl Parser {
 
     // call -> IDENTIFIER "(" (expression ("," expression)*)? ")"
     // The identifier has already been consumed by the caller.
-    fn parse_call(&mut self, name: String, pos: Pos) -> Result<Expr, Error> {
+    fn parse_call(&mut self, callee: Expr) -> Result<Expr, Error> {
         self.advance(); // consume "("
         let mut args = Vec::new();
         if self.peek().kind != TokenKind::RightParen {
@@ -321,7 +331,9 @@ impl Parser {
             }
         }
         self.expect(TokenKind::RightParen)?;
-        Ok(Expr { kind: ExprKind::Call { name, args }, pos })
+        let pos = callee.start();
+        let kind = ExprKind::Call { callee: Box::new(callee), args };
+        Ok(Expr { kind, pos })
     }
 
     // expression -> comparison  (the entry point is the loosest level)
@@ -421,18 +433,27 @@ impl Parser {
     }
 
     // postfix -> factor ("[" expression "]")*   (array indexing, chains left to right)
+    fn parse_index(&mut self, target: Expr) -> Result<Expr, Error> {
+        self.advance(); // consume [
+        let index = self.parse_expression()?;
+        self.expect(TokenKind::RightBracket)?;
+        let pos = target.start();
+        let kind = ExprKind::Index {
+            target: Box::new(target),
+            index: Box::new(index),
+        };
+        Ok(Expr { kind, pos })
+    }
+
     fn parse_postfix(&mut self) -> Result<Expr, Error> {
         let mut expr = self.parse_factor()?;
-        while self.peek().kind == TokenKind::LeftBracket && !self.at_line_start() {
-            self.advance(); // consume [
-            let index = self.parse_expression()?;
-            self.expect(TokenKind::RightBracket)?;
-            let pos = expr.start();
-            let kind = ExprKind::Index {
-                target: Box::new(expr),
-                index: Box::new(index),
-            };
-            expr = Expr { kind, pos };
+        // A ( or [ on a new line starts a new statement instead.
+        while !self.at_line_start() {
+            match self.peek().kind {
+                TokenKind::LeftParen => expr = self.parse_call(expr)?,
+                TokenKind::LeftBracket => expr = self.parse_index(expr)?,
+                _ => break,
+            }
         }
         Ok(expr)
     }
@@ -479,11 +500,11 @@ impl Parser {
             }
             TokenKind::Identifier(name) => {
                 self.advance();
-                // An identifier followed by "(" on the same line is a call.
-                if self.peek().kind == TokenKind::LeftParen && !self.at_line_start() {
-                    return self.parse_call(name, pos);
-                }
                 ExprKind::Identifier(name)
+            }
+            TokenKind::Fn => {
+                self.advance();
+                ExprKind::Lambda(self.parse_params_and_body()?)
             }
             TokenKind::LeftParen => {
                 self.advance();
@@ -846,9 +867,9 @@ mod tests {
     fn function_definition_parses() {
         let stmt = parse_one("fn add(a, b) { return a + b }");
         match stmt {
-            Stmt::Function { name, params, .. } => {
+            Stmt::Function { name, def, .. } => {
                 assert_eq!(name, "add");
-                assert_eq!(params, vec!["a".to_string(), "b".to_string()]);
+                assert_eq!(def.params, vec!["a".to_string(), "b".to_string()]);
             }
             _ => panic!("expected a function"),
         }
@@ -858,7 +879,7 @@ mod tests {
     fn function_with_no_params_parses() {
         let stmt = parse_one("fn ping() { return 1 }");
         match stmt {
-            Stmt::Function { params, .. } => assert!(params.is_empty()),
+            Stmt::Function { def, .. } => assert!(def.params.is_empty()),
             _ => panic!("expected a function"),
         }
     }
@@ -867,8 +888,8 @@ mod tests {
     fn call_parses_as_expression() {
         let stmt = parse_one("add(2, 3)");
         match stmt {
-            Stmt::Expression(Expr { kind: ExprKind::Call { name, args }, .. }) => {
-                assert_eq!(name, "add");
+            Stmt::Expression(Expr { kind: ExprKind::Call { callee, args }, .. }) => {
+                assert_eq!(callee.kind, ExprKind::Identifier("add".to_string()));
                 assert_eq!(args.len(), 2);
             }
             _ => panic!("expected a call expression"),
@@ -1035,5 +1056,46 @@ mod tests {
     fn a_function_inside_a_loop_is_not_in_the_loop() {
         assert!(parse_str("while true { fn f() { break } }").is_err());
         assert!(parse_str("while true { fn f() { }\nbreak }").is_ok());
+    }
+
+    #[test]
+    fn lambda_is_an_expression() {
+        let program = parse_str("let f = fn(a, b) { return a }").unwrap();
+        match &program[0] {
+            Stmt::Let { value: Expr { kind: ExprKind::Lambda(def), .. }, .. } => {
+                assert_eq!(def.params.len(), 2);
+            }
+            other => panic!("expected a lambda, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn calls_and_indexes_can_be_chained() {
+        let program = parse_str("f()[0](1)").unwrap();
+        match &program[0] {
+            Stmt::Expression(Expr { kind: ExprKind::Call { callee, args }, .. }) => {
+                assert_eq!(args.len(), 1);
+                assert!(matches!(callee.kind, ExprKind::Index { .. }));
+            }
+            other => panic!("expected a call, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn newlines_still_matter_in_a_lambda_inside_brackets() {
+        // let y = x   and   -3   are two statements, not x - 3.
+        let program = parse_str("f(fn(x) { let y = x\n-3\nreturn y })").unwrap();
+        match &program[0] {
+            Stmt::Expression(Expr { kind: ExprKind::Call { args, .. }, .. }) => match &args[0].kind {
+                ExprKind::Lambda(def) => assert_eq!(def.body.len(), 3),
+                other => panic!("expected a lambda, got {:?}", other),
+            },
+            other => panic!("expected a call, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn break_in_a_lambda_does_not_see_the_loop_outside() {
+        assert!(parse_str("while true { let f = fn() { break } }").is_err());
     }
 }
